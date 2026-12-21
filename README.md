@@ -251,6 +251,13 @@ poetry run python -m nuitka --standalone --windows-create-installer \
   --include-package-data=pdfminer --include-package-data=pypdfium2 \
   --include-package-data=rapidocr \
   --output-filename=Partiu.exe --assume-yes-for-downloads run.py
+
+# Linux (Fedora) -> dist/Partiu-linux-x86_64.tar.gz (Nuitka standalone)
+sudo dnf install python3.13 python3.13-devel python3.13-tkinter gcc patchelf
+python3.13 -m venv .venv
+.venv/bin/pip install . nuitka zstandard
+PATH="$PWD/.venv/bin:$PATH" PYTHON="$PWD/.venv/bin/python" scripts/build_linux.sh
+# extraia o tarball e rode: ./Partiu/Partiu
 ```
 
 ## Release artifacts
@@ -260,6 +267,7 @@ attaches:
 
 - `Partiu.dmg` (macOS, Apple Silicon)
 - `Partiu-Setup.exe` (Windows NSIS installer)
+- `Partiu-linux-x86_64.tar.gz` (Linux / Fedora x86_64, Nuitka standalone — extraia e rode `Partiu/Partiu`)
 
 To test a build **without creating a release**, run the workflow manually
 (Actions → Build Release → Run workflow). The built files are then uploaded as
