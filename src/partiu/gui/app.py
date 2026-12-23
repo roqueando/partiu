@@ -19,10 +19,12 @@ from .views.stock import StockView
 class PartiuApp(tk.Tk):
     """The Partiu main window: sidebar navigation + content area."""
 
-    def __init__(self, db, data_dir: Path):
+    def __init__(self, db, data_dir: Path, settings=None, mouser=None):
         super().__init__()
         self.db = db
         self.data_dir = data_dir
+        self.settings = settings
+        self.mouser = mouser
 
         self.title(f"{APP_NAME} - Component Tracker")
         self.geometry("980x620")

@@ -59,6 +59,11 @@ class UserSettings:
 
     def save(self) -> None:
         self.path.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+        # Settings may contain an API key; keep the file private on POSIX.
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
 
     def get(self, key: str, default=None):
         return self._data.get(key, default)

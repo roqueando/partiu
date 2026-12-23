@@ -163,12 +163,50 @@ value plus the next-lower and next-higher values with their % deviation, and a
 **Find in inventory** button opens the Parts view pre-filtered by component
 category (`resistor`, `inductor`, `capacitor`).
 
+### Mouser lookup
+
+Search **Mouser Electronics** for prices, availability and datasheet links
+(Tools → **Mouser lookup…**). Enter a part number (MPN) or switch the mode to
+**Keyword** (optionally with **In stock only**). Results show MPN,
+manufacturer, description, stock, first price break and lifecycle status; the
+detail pane lists the offer data, the **price breaks** (quantity, unit price,
+currency) and the part **attributes**, with buttons to **Open datasheet** and
+**Open on Mouser** in the system browser. Keyword searches can page through
+results with **Load more**.
+
+The lookup is live and on demand only — Partiu stays offline until you press
+**Search** (network calls run in a background thread, so the window stays
+responsive). Prices/availability are not stored in the database.
+
+To use it, create a **Search API** key while logged in to your Mouser
+account: open <https://www.mouser.com/api-search/>, choose **Search API**
+(not the Order/Cart API) and submit the request form — Mouser emails the key.
+Save it under **API key…** in the lookup dialog (stored in
+`settings.json`, file permissions `0600` on POSIX). The `MOUSER_API_KEY`
+environment variable overrides the stored key when set. A missing key,
+invalid key, network failure or rate limit is reported in the dialog status
+line without affecting the rest of the app.
+
 ## Run (development)
 
 ```bash
 poetry install
 poetry run partiu
 ```
+
+> **Fedora / Python 3.15:** `poetry install` can fail while compiling
+> `numpy`/`pyclipper` (`fatal error: Python.h: No such file or directory`)
+> because dependencies such as `onnxruntime` and `opencv-python` do not
+> provide wheels for Python 3.15 yet. Use Python 3.13 for the project venv:
+>
+> ```bash
+> sudo dnf install python3.13 python3.13-devel python3.13-tkinter
+> poetry env use python3.13
+> poetry install
+> ```
+>
+> A uv-managed Python 3.13 with tkinter also works:
+> `poetry env use ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin/python3.13`.
 
 Data is stored in a per-user directory:
 - macOS: `~/Library/Application Support/partiu/partiu.db`
@@ -190,8 +228,8 @@ with dependencies pointing inward only:
 - `application/` — use cases and the abstract ports (`Protocol` interfaces) they
   depend on.
 - `adapters/` — concrete implementations of the ports: SQLite repository,
-  PDF/OCR datasheet extractors, spreadsheet importer, camera driver, and
-  config/paths persistence.
+  PDF/OCR datasheet extractors, spreadsheet importer, camera driver, Mouser
+  Search API client, and config/paths persistence.
 - `gui/` — tkinter presentation (views, widgets, dialogs, tools).
 
 `main.py` is the composition root — the only place that wires concrete adapters
