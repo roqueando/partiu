@@ -133,6 +133,7 @@ jobs:
           "--copyright=2026 fabryk industries"
           --enable-plugin=tk-inter
           --include-package=PIL
+          --nofollow-import-to=PIL._avif
           --include-package=pdfplumber
           --include-package=pdfminer
           --include-package=pypdfium2
