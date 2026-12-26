@@ -15,6 +15,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..domain.sourcing import SupplierSearchResult
+
+
+class SupplierCatalogError(Exception):
+    """User-safe error raised by a supplier catalog adapter."""
+
 
 class PartRepository(Protocol):
     """Persistence for parts (and their pins/parameters/attachments)."""
@@ -129,3 +135,20 @@ class DeviceCatalog(Protocol):
 
     def get(self, name: str) -> Any | None: ...
     def names(self) -> list[str]: ...
+
+
+class SupplierCatalog(Protocol):
+    """Online component search (prices, availability, datasheet links)."""
+
+    def search_by_part_number(
+        self, part_number: str, *, exact: bool = True
+    ) -> SupplierSearchResult: ...
+
+    def search_by_keyword(
+        self,
+        keyword: str,
+        *,
+        in_stock_only: bool = False,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> SupplierSearchResult: ...

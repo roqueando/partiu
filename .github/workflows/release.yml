@@ -133,6 +133,7 @@ jobs:
           "--copyright=2026 fabryk industries"
           --enable-plugin=tk-inter
           --include-package=PIL
+          --nofollow-import-to=PIL._avif
           --include-package=pdfplumber
           --include-package=pdfminer
           --include-package=pypdfium2
@@ -177,3 +178,51 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.artifact }}
+
+  build-linux-fedora:
+    name: Build Linux (Fedora x86_64)
+    runs-on: ubuntu-latest
+    container: fedora:45
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 3G
+    steps:
+      - name: Install Fedora build dependencies
+        run: >
+          dnf install -y git python3.13 python3.13-devel python3.13-tkinter
+          gcc patchelf ccache tar gzip findutils
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: fedora-ccache-${{ hashFiles('pyproject.toml') }}-${{ github.run_id }}
+          restore-keys: |
+            fedora-ccache-${{ hashFiles('pyproject.toml') }}-
+            fedora-ccache-
+
+      - name: Install project + Nuitka
+        run: |
+          python3.13 -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip . nuitka zstandard
+
+      - name: Build Linux tarball
+        run: |
+          PATH="$PWD/.venv/bin:$PATH" PYTHON="$PWD/.venv/bin/python" \
+            scripts/build_linux.sh "$PWD/dist"
+
+      - name: Upload artifact (manual test)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linux-Fedora-x86_64
+          path: dist/Partiu-linux-*.tar.gz
+
+      - name: Upload asset to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Partiu-linux-*.tar.gz
