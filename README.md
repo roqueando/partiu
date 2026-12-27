@@ -152,6 +152,29 @@ Every result group has a **Find in inventory** button that opens the Parts
 view pre-filtered with a suggested term (e.g. `MOSFET`, `diode`, `capacitor`,
 `transformer`), so you can locate stocked components for the design.
 
+#### Malha de controle (aba do Flyback DCM)
+
+Quarta aba do calculador flyback. Projeta a compensadora (amplificador de erro)
+da malha por **corrente de pico em DCM**, a partir do ponto de operação da aba 1
+(`Pin`, `L1`, `fs`, `Vout`, `RL`, `C`):
+
+- **Planta**: `Ipk = √(2·Pin/(L1·fs))`, ganho `Vout/(Ipk·Ri)`, polo da carga
+  `fp = 1/(π·RL·C)` e zero do ESR `1/(2π·ESR·C)`.
+- **Compensadoras**: Tipo I (integrador), Tipo II (integrador + 1 zero/polo de
+  avanço) e Tipo III (integrador + 2 avanços). A tabela mostra a margem de fase
+  obtida por cada tipo para o `fc` e a margem alvo informados.
+- **Escolha**: *Recomendado* usa o tipo mais simples que atinge a margem alvo;
+  você também pode forçar Tipo I, II ou III.
+- **Componentes** (op-amp inversor, `Rin` informado): Tipo I e II (`Cf`, `Rf`,
+  `Cp`). O Tipo III mostra só zeros e polos.
+
+Premissas: DCM sem zero no semiplano direito (por isso o Tipo II costuma bastar),
+`Ri` = ganho do sensor de corrente em V/A (`Rsense` × ganho do CS). Avisos são
+mostrados para `fc > fsw/5`, `Ri·Ipk` acima de 2,5 V e componentes pouco práticos.
+É um ponto de partida: confirme com simulação ou medição de Bode.
+
+Domínio em `domain/engineering/control_loop.py`.
+
 ### Commercial values (E-Series)
 
 Given any value, find the nearest **commercial E-Series value** (IEC 60063) for
@@ -187,6 +210,26 @@ progresso.
 > 0-10. **PIC10F2xx e PIC16F54/57/59 usam os cores 11/12**, disponíveis apenas no
 > firmware **P018/P18A** — a ferramenta detecta o protocolo e avisa se o
 > firmware for antigo demais para o dispositivo escolhido.
+
+### Identificar transformador (flyback / AC)
+
+Identifica um transformador a partir da **indutância medida de cada bobina**
+(medidor LCR). Informe o número de bobinas (2 a 6), a indutância de cada uma e
+qual é o **primário**; a ferramenta calcula, para a tensão de entrada `Vin`:
+
+- **Relação de espiras** de cada bobina em relação ao primário (`Np : Ns`),
+  com `N_i/N_p = √(L_i/L_p)` — vale porque `L ∝ N²` para bobinas no mesmo
+  núcleo (assume acoplamento ≈ 1; a dispersão faz o valor real diferir um pouco).
+- **Tensão** de cada bobina com `Vin` aplicada ao primário (sem carga).
+- **Corrente máxima e potência** de cada bobina, se você informar o **AWG**
+  do fio (usa a Tabela 2 de `transformer.py`). A potência máxima é o menor valor
+  entre o primário e a soma dos secundários.
+- **Tipo sugerido** pela indutância do primário: `≥ 100 mH` → trafo de rede
+  (AC, núcleo de ferro); `≤ 10 mH` → flyback/HF (núcleo de ferrite com gap);
+  entre os dois → indefinido. É só uma sugestão.
+
+Domínio em `domain/engineering/transformer_id.py`; tela em
+`gui/tools/transformer_id.py`.
 
 ### Mouser lookup
 

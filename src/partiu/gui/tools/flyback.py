@@ -11,11 +11,13 @@ Tabs:
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable
 
 from ...domain.engineering.flyback import calculate, defaults
+from ...domain.engineering import control_loop as loop
 from ...domain.engineering import transformer as transf
 from ...domain.engineering.transformer import design as transf_design
 
@@ -218,6 +220,20 @@ _PREFIXES = [
 ]
 
 
+#: Control-loop inputs: (key, label, unit, default).
+_CONTROL_INPUT_FIELDS = [
+    ("fc", "Cruzamento (fc)", "kHz", "6.5"),
+    ("pm", "Margem de fase alvo", "°", "60"),
+    ("ri", "Ganho do sensor de corrente (Ri)", "V/A", "0.2"),
+    ("vref", "Referência do erro (Vref)", "V", "2.5"),
+    ("rin", "Resistor de entrada (Rin)", "kΩ", "10"),
+    ("esr", "ESR do capacitor de saída", "mΩ", "50"),
+]
+
+#: Compensator choices; the first one picks the simplest type that meets the target.
+_CONTROL_TYPE_CHOICES = ["Recomendado", "Tipo I", "Tipo II", "Tipo III"]
+
+
 def _fmt_si(value: float, unit: str) -> str:
     """Format a SI value with the closest standard prefix (µ, m, k, …)."""
     if value == 0:
@@ -279,6 +295,13 @@ class FlybackToolDialog(tk.Toplevel):
         self._conv_result: dict | None = None
         self._t_result: dict | None = None
         self._guide: dict | None = None
+        self._c_in_vars: dict[str, tk.StringVar] = {}
+        self._c_out_vars: dict[str, tk.StringVar] = {}
+        self._c_type_var = tk.StringVar(value=_CONTROL_TYPE_CHOICES[0])
+        self._c_detail_var = tk.StringVar(value="")
+        self._c_reason_var = tk.StringVar(value="")
+        self._c_warn_var = tk.StringVar(value="")
+        self._c_error_var = tk.StringVar(value="")
 
         self._build_ui()
         self.grab_set()
@@ -293,6 +316,7 @@ class FlybackToolDialog(tk.Toplevel):
         self._build_calculator_tab(notebook)
         self._build_transformer_tab(notebook)
         self._build_assembly_tab(notebook)
+        self._build_control_tab(notebook)
 
     # ---------------------------------------------------------------- tab 1
 
@@ -581,6 +605,7 @@ class FlybackToolDialog(tk.Toplevel):
         if not self._calculate_transformer():
             return
         self._calculate_assembly()
+        self._calculate_control()
 
     def _calculate_converter(self) -> bool:
         try:
@@ -769,6 +794,158 @@ class FlybackToolDialog(tk.Toplevel):
         for tag, text in lines:
             self._guide_text.insert("end", text + "\n", tag)
         self._guide_text.configure(state="disabled")
+
+    # ---------------------------------------------------------------- tab 4
+
+    def _build_control_tab(self, notebook) -> None:
+        tab = ttk.Frame(notebook, padding=12)
+        notebook.add(tab, text="Malha de controle")
+
+        inputs = ttk.LabelFrame(tab, text="Parâmetros da malha", padding=10)
+        inputs.pack(side="left", fill="y", padx=(0, 12))
+
+        for i, (key, label, unit, default) in enumerate(_CONTROL_INPUT_FIELDS):
+            ttk.Label(inputs, text=label).grid(row=i, column=0, sticky="w", padx=(0, 8), pady=3)
+            var = tk.StringVar(value=default)
+            ttk.Entry(inputs, textvariable=var, width=10).grid(row=i, column=1, sticky="w", pady=3)
+            ttk.Label(inputs, text=unit).grid(row=i, column=2, sticky="w", padx=(4, 0), pady=3)
+            self._c_in_vars[key] = var
+
+        row = len(_CONTROL_INPUT_FIELDS)
+        ttk.Label(inputs, text="Tipo de compensadora").grid(
+            row=row, column=0, sticky="w", padx=(0, 8), pady=3
+        )
+        ttk.Combobox(
+            inputs, textvariable=self._c_type_var, values=_CONTROL_TYPE_CHOICES,
+            state="readonly", width=12,
+        ).grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        self._c_type_var.trace_add("write", lambda *_args: self._calculate_control())
+
+        ttk.Button(inputs, text="Calculate", command=self._calculate_control).grid(
+            row=row + 1, column=0, columnspan=3, sticky="ew", pady=(8, 0)
+        )
+        ttk.Label(
+            inputs,
+            text="Planta em corrente de pico (DCM), com Pin, L1, fs,\n"
+                 "Vout, RL e C vindos da aba Flyback DCM.",
+            foreground="#777", justify="left",
+        ).grid(row=row + 2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+
+        results = ttk.Frame(tab)
+        results.pack(side="left", fill="both", expand=True)
+
+        plant_frame = ttk.LabelFrame(results, text="Planta (conversor)", padding=8)
+        plant_frame.pack(fill="x")
+        for row_index, (key, label) in enumerate((
+            ("ipk", "Corrente de pico (Ipk)"),
+            ("dc", "Ganho DC do laço (Gp·H)"),
+            ("fp", "Polo da carga (fp)"),
+            ("fesr", "Zero do ESR"),
+        )):
+            ttk.Label(plant_frame, text=label).grid(
+                row=row_index, column=0, sticky="w", padx=(0, 16), pady=1
+            )
+            var = tk.StringVar(value="")
+            ttk.Label(plant_frame, textvariable=var, font=("", 11, "bold")).grid(
+                row=row_index, column=1, sticky="w", pady=1
+            )
+            self._c_out_vars[key] = var
+
+        loop_frame = ttk.LabelFrame(results, text="Compensadoras possíveis", padding=8)
+        loop_frame.pack(fill="x", pady=(8, 0))
+        columns = ("type", "zeros", "poles", "pm", "ok")
+        self._c_tree = ttk.Treeview(loop_frame, columns=columns, show="headings", height=3)
+        for col, (heading, width) in zip(
+            columns,
+            (("Tipo", 170), ("Zeros (Hz)", 140), ("Polos (Hz)", 140),
+             ("Margem (°)", 90), ("Atinge alvo", 100)),
+        ):
+            self._c_tree.heading(col, text=heading)
+            self._c_tree.column(col, width=width, anchor="w")
+        self._c_tree.pack(fill="x")
+
+        detail_frame = ttk.LabelFrame(results, text="Tipo selecionado", padding=8)
+        detail_frame.pack(fill="x", pady=(8, 0))
+        ttk.Label(detail_frame, textvariable=self._c_detail_var, justify="left").pack(anchor="w")
+
+        ttk.Label(results, textvariable=self._c_reason_var, foreground="#555",
+                  wraplength=640, justify="left").pack(anchor="w", pady=(8, 0))
+        ttk.Label(results, textvariable=self._c_warn_var, foreground="#b60",
+                  wraplength=640, justify="left").pack(anchor="w", pady=(4, 0))
+        ttk.Label(results, textvariable=self._c_error_var, foreground="#c00",
+                  wraplength=640, justify="left").pack(anchor="w", pady=(4, 0))
+
+    def _calculate_control(self) -> None:
+        """Recompute the loop design (tab 4) from the converter results (tab 1)."""
+        self._c_error_var.set("")
+        self._c_warn_var.set("")
+        if self._conv_result is None:
+            return
+
+        try:
+            values = {key: float(self._c_in_vars[key].get()) for key, *_rest in _CONTROL_INPUT_FIELDS}
+            vout = float(self._in_vars["vout"].get())
+            fsw = float(self._in_vars["freq"].get()) * 1000
+        except ValueError:
+            self._c_error_var.set("Todos os campos da malha devem ser numéricos.")
+            return
+
+        conv = self._conv_result
+        fc = values["fc"] * 1000
+        try:
+            plant = loop.plant_from_converter(
+                vout=vout, rl=conv["RL"], c=conv["C"], pin=conv["Pin"], l1=conv["L1"],
+                freq=fsw, ri=values["ri"], esr=values["esr"] / 1000, vref=values["vref"],
+            )
+            designs = loop.compare(plant, fc, values["pm"], values["rin"] * 1000)
+        except ValueError as exc:
+            self._c_error_var.set(str(exc))
+            return
+
+        recommended = loop.recommend(designs)
+        choice = self._c_type_var.get()
+        if choice == _CONTROL_TYPE_CHOICES[0]:
+            selected = recommended
+        else:
+            selected = designs[_CONTROL_TYPE_CHOICES.index(choice) - 1]
+
+        self._c_out_vars["ipk"].set(_fmt_si(plant.ipk, "A"))
+        self._c_out_vars["dc"].set(f"{20 * math.log10(plant.gain * plant.divider):.1f} dB")
+        self._c_out_vars["fp"].set(f"{plant.load_pole_hz:.4g} Hz")
+        esr_zero = plant.esr_zero_hz
+        self._c_out_vars["fesr"].set("—" if esr_zero is None else f"{esr_zero:.4g} Hz")
+
+        self._c_tree.delete(*self._c_tree.get_children())
+        for design in designs:
+            name = design.label + (" (recomendado)" if design is recommended else "")
+            zeros = ", ".join(f"{z:.4g}" for z in design.compensator.zeros_hz) or "—"
+            poles = ", ".join(f"{p:.4g}" for p in design.compensator.poles_hz) or "—"
+            self._c_tree.insert(
+                "", "end",
+                values=(name, zeros, poles, f"{design.pm_deg:.1f}",
+                        "sim ✓" if design.feasible else "não ✗"),
+            )
+
+        lines = [
+            f"{selected.label}: margem obtida {selected.pm_deg:.1f}° "
+            f"(alvo {values['pm']:.0f}°)",
+        ]
+        if selected.components:
+            comp = selected.components
+            lines.append(f"Cf = {_fmt_si(comp['Cf'], 'F')}")
+            if "Rf" in comp:
+                lines.append(f"Rf = {_fmt_si(comp['Rf'], 'Ω')}")
+                lines.append(f"Cp = {_fmt_si(comp['Cp'], 'F')}")
+        else:
+            lines.append(
+                "Tipo III: a realização com dois pares RC não é calculada aqui; "
+                "use os zeros e polos da tabela."
+            )
+        self._c_detail_var.set("\n".join(lines))
+        self._c_reason_var.set(loop.reason(plant, fc, selected))
+        self._c_warn_var.set(
+            "\n".join("⚠ " + note for note in loop.warnings(plant, fc, fsw, selected))
+        )
 
     # ------------------------------------------------------------- selection
 

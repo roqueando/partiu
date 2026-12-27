@@ -15,6 +15,7 @@ from .flyback import launch as flyback_launch
 from .pic_programmer import launch as pic_programmer_launch
 from .mouser import launch as mouser_launch
 from .repairs import launch as repairs_launch
+from .transformer_id import launch as transformer_id_launch
 
 
 @dataclass
@@ -28,6 +29,11 @@ class Tool:
 
 TOOLS: list[Tool] = [
     Tool(id="flyback_dcm", label="Flyback DCM calculator…", launch=flyback_launch),
+    Tool(
+        id="transformer_id",
+        label="Identificar transformador (flyback / AC)…",
+        launch=transformer_id_launch,
+    ),
     Tool(
         id="commercial_values",
         label="Valores comerciais (commercial values)",
