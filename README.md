@@ -344,10 +344,9 @@ poetry run python -m nuitka --standalone --macos-create-app-bundle \
 mkdir -p dmg_stage && cp -R "Partiu.app" dmg_stage/ && ln -s /Applications dmg_stage/Applications
 hdiutil create -volname "Partiu" -srcfolder dmg_stage -ov -format UDZO "Partiu.dmg"
 
-# Windows -> Partiu-Setup.exe (instalador NSIS; requer MSVC — rode no VS Developer Command Prompt)
-poetry run python -m nuitka --standalone --windows-create-installer \
-  --windows-installer-output=Partiu-Setup.exe --windows-installer-shortcuts=desktop,start-menu \
-  --windows-installer-mode=user --windows-icon-from-ico=partiu.ico --windows-console-mode=disable \
+# Windows -> dist\Partiu\Partiu.exe (Nuitka; requer MSVC — rode no VS Developer Command Prompt)
+poetry run python -m nuitka --standalone --output-dir=dist --output-folder-name=Partiu \
+  --windows-icon-from-ico=partiu.ico --windows-console-mode=disable \
   --company-name="fabryk industries" --product-name="Partiu" \
   --file-version="0.1.0" --product-version="0.1.0" \
   --file-description="Offline component tracker" --copyright="2026 fabryk industries" \
@@ -357,6 +356,9 @@ poetry run python -m nuitka --standalone --windows-create-installer \
   --include-package-data=pdfminer --include-package-data=pypdfium2 \
   --include-package-data=rapidocr \
   --output-filename=Partiu.exe --assume-yes-for-downloads run.py
+# Windows -> Partiu-Setup.exe (instalador NSIS, pergunta Padrão ou Professional; requer NSIS)
+"C:\Program Files (x86)\NSIS\makensis.exe" /DVERSION=0.1.0 "/DSOURCE_DIR=%CD%\dist\Partiu" \
+  "/DICON_FILE=%CD%\partiu.ico" "/DOUTFILE=%CD%\Partiu-Setup.exe" installer\partiu.nsi
 
 # Linux (Fedora) -> dist/Partiu-linux-x86_64.tar.gz (Nuitka standalone)
 sudo dnf install python3.13 python3.13-devel python3.13-tkinter gcc patchelf
@@ -372,7 +374,9 @@ Creating a GitHub release triggers `.github/workflows/release.yml`, which builds
 attaches:
 
 - `Partiu.dmg` (macOS, Apple Silicon)
-- `Partiu-Setup.exe` (Windows NSIS installer)
+- `Partiu-Setup.exe` (Windows NSIS installer). Na instalação, a página **Edição**
+  permite escolher **Padrão** (pré-selecionada) ou **Professional**; a escolha
+  fica em `edition.txt` ao lado do `Partiu.exe`.
 - `Partiu-linux-x86_64.tar.gz` (Linux / Fedora x86_64, Nuitka standalone — extraia e rode `Partiu/Partiu`)
 
 To test a build **without creating a release**, run the workflow manually

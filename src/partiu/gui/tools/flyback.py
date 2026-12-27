@@ -20,6 +20,7 @@ from ...domain.engineering.flyback import calculate, defaults
 from ...domain.engineering import control_loop as loop
 from ...domain.engineering import transformer as transf
 from ...domain.engineering.transformer import design as transf_design
+from .snubber import SnubberTab
 
 #: Suggested free-text terms used by "Find in inventory" (Parts search).
 _SEARCH_TERMS = {
@@ -317,6 +318,7 @@ class FlybackToolDialog(tk.Toplevel):
         self._build_transformer_tab(notebook)
         self._build_assembly_tab(notebook)
         self._build_control_tab(notebook)
+        self._snubber = SnubberTab(notebook)
 
     # ---------------------------------------------------------------- tab 1
 
@@ -606,6 +608,12 @@ class FlybackToolDialog(tk.Toplevel):
             return
         self._calculate_assembly()
         self._calculate_control()
+        self._snubber.refresh(
+            self._conv_result,
+            float(self._in_vars["vout"].get()),
+            float(self._in_vars["vin_max"].get()),
+            float(self._in_vars["freq"].get()) * 1000,
+        )
 
     def _calculate_converter(self) -> bool:
         try:

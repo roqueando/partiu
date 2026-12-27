@@ -33,10 +33,38 @@ def get_data_dir() -> Path:
     return data_dir
 
 
-def get_database_file(data_dir: Path | None = None) -> Path:
-    """Return the path of the SQLite database file."""
+EDITION_STANDARD = "standard"
+EDITION_PROFESSIONAL = "professional"
+EDITION_FILE = "edition.txt"
+
+
+def get_database_file(
+    data_dir: Path | None = None, edition: str = EDITION_STANDARD
+) -> Path:
+    """Return the path of the SQLite database file for an edition.
+
+    Each edition keeps its own database so the professional data starts empty.
+    """
     data_dir = data_dir or get_data_dir()
+    if edition == EDITION_PROFESSIONAL:
+        return data_dir / "partiu-professional.db"
     return data_dir / "partiu.db"
+
+
+def get_edition(app_dir: Path | None = None) -> str:
+    """Return the edition written next to the executable by the installer.
+
+    Falls back to ``standard`` when the file is missing or unrecognised, so
+    builds that never went through the installer keep the default behaviour.
+    """
+    app_dir = app_dir or Path(sys.executable).resolve().parent
+    try:
+        value = (app_dir / EDITION_FILE).read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        return EDITION_STANDARD
+    if value == EDITION_PROFESSIONAL:
+        return EDITION_PROFESSIONAL
+    return EDITION_STANDARD
 
 
 class UserSettings:

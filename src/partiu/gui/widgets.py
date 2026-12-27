@@ -28,6 +28,7 @@ class FieldSpec:
     required: bool = False
     options: list[tuple[Any, str]] = field(default_factory=list)  # (value, label)
     default: Any = None
+    readonly: bool = False  # only applied when editing an existing record
 
 
 class DataTable(ttk.Frame):
@@ -169,6 +170,8 @@ class FormDialog(tk.Toplevel):
                 var = tk.StringVar(value="" if value is None else str(value))
                 widget = ttk.Entry(body, textvariable=var)
 
+            if spec.readonly and initial:
+                widget.state(["readonly"])
             widget.grid(row=i, column=1, sticky="ew", pady=4)
             self._widgets[spec.key] = widget
             self._vars[spec.key] = var
