@@ -625,6 +625,7 @@ class FlybackToolDialog(tk.Toplevel):
         self._calculate_control()
         self._snubber.refresh(
             self._conv_result,
+            float(self._in_vars["vin"].get()),
             float(self._in_vars["vout"].get()),
             float(self._in_vars["vin_max"].get()),
             float(self._in_vars["freq"].get()) * 1000,

@@ -11,21 +11,21 @@ from tkinter import ttk
 from ...domain.engineering.snubber import SnubberParams, rcd_clamp, calc_snubber
 
 _INPUTS = [
-    ("vsnu_ratio", "Vsnu / Vr", "x", "2.0"),
+    ("vsnu_pct", "Vsnu (%)", "% a mais", "30"),
     ("llk_pct", "Indutância de dispersão", "% de L1", "2"),
     ("ripple", "Ondulação do snubber", "% de vsnu", "5"),
 ]
 
 _RESULTS = [
-    ("Vr", "Tensão refletida (n·Vout)", "V"),
+    #("Vr", "Tensão refletida (n·Vout)", "V"),
     ("Vsnu", "Tensão de snubber (vsnu)", "V"),
-    ("E_lk", "Energia de dispersão por ciclo", "J"),
+   # ("E_lk", "Energia de dispersão por ciclo", "J"),
     ("P_R", "Potência no resistor do snubber", "W"),
     ("R", "Resistor do snubber (R)", "Ω"),
     ("C", "Capacitor do snubber (C)", "F"),
     ("dV", "Ondulação de vsnu", "V"),
-    ("Vds_pico", "Vds de pico (Vin max + vsnu)", "V"),
-    ("V_diodo", "Tensão reversa do diodo do snubber", "V"),
+    #("Vds_pico", "Vds de pico (Vin max + vsnu)", "V"),
+    #("V_diodo", "Tensão reversa do diodo do snubber", "V"),
 ]
 
 _PREFIXES = [(1e-12, "p"), (1e-9, "n"), (1e-6, "µ"), (1e-3, "m"), (1.0, ""), (1e3, "k"), (1e6, "M")]
@@ -44,15 +44,15 @@ def _si(value: float, unit: str) -> str:
 class SnubberTab(ttk.Frame):
     def __init__(self, notebook):
         super().__init__(notebook, padding=12)
-        notebook.add(self, text="Snubber DCM")
+        notebook.add(self, text="Cálculo de Snubber")
 
         self._in_vars: dict[str, tk.StringVar] = {}
         self._out_vars: dict[str, tk.StringVar] = {}
         self._error = tk.StringVar(value="")
         self._conv: dict | None = None
-        self._context: tuple[float, float, float] | None = None
+        self._context = None
 
-        inputs = ttk.LabelFrame(self, text="Parâmetros do snubber RCD", padding=10)
+        inputs = ttk.LabelFrame(self, text="Parâmetros do Snubber", padding=10)
         inputs.pack(side="left", fill="y", padx=(0, 12))
         for row, (key, label, unit, default) in enumerate(_INPUTS):
             ttk.Label(inputs, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=3)
@@ -87,10 +87,10 @@ class SnubberTab(ttk.Frame):
                   justify="left").grid(row=len(_RESULTS), column=0, columnspan=2,
                                        sticky="w", pady=(8, 0))
 
-    def refresh(self, conv: dict, vout: float, vin_max: float, freq: float) -> None:
+    def refresh(self, conv: dict, vin: float, vout: float, vin_max: float, freq: float) -> None:
         """Take new converter results and recompute the clamp."""
         self._conv = conv
-        self._context = (vout, vin_max, freq)
+        self._context = (vout, vin, vin_max, freq)
         self._recalculate()
 
     def _recalculate(self) -> None:
@@ -98,14 +98,14 @@ class SnubberTab(ttk.Frame):
         if self._conv is None or self._context is None:
             return
         try:
-            vsnu_ratio = float(self._in_vars["vsnu_ratio"].get().replace(",", "."))
+            vsnu_pct = float(self._in_vars["vsnu_pct"].get().replace(",", ".")) / 100
             llk_pct = float(self._in_vars["llk_pct"].get().replace(",", "."))
             ripple = float(self._in_vars["ripple"].get().replace(",", ".")) / 100
         except ValueError:
             self._error.set("Todos os campos do snubber devem ser numéricos.")
             return
 
-        vout, vin_max, freq = self._context
+        vout, vin, vin_max, freq = self._context
         conv = self._conv
 
         llk = conv["L1"] * llk_pct / 100
@@ -116,8 +116,9 @@ class SnubberTab(ttk.Frame):
                 llk=llk,
                 n=conv["n"],
                 vout=vout,
+                vin=vin,
                 vin_max=vin_max,
-                vsnu_ratio=vsnu_ratio,
+                vsnu_pct=vsnu_pct,
                 freq=freq,
                 ripple=ripple,
                 vds_max=conv["Vds_max_vinmax"]

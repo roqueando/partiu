@@ -56,35 +56,35 @@ def rcd_clamp(
     llk: float,
     n: float,
     vout: float,
+    vin: float,
     vin_max: float,
-    vsnu_ratio: float,
+    vsnu_pct: float,
     freq: float,
     ripple: float,
     vds_max: float
 ) -> dict[str, Any]:
     if ipk <= 0 or llk <= 0 or n <= 0 or vout <= 0 or vin_max <= 0 or freq <= 0:
         raise ValueError("corrente, indutância, relação, tensões e frequência devem ser > 0")
-    if vsnu_ratio <= 1:
-        raise ValueError("vsnu/Vr deve ser maior que 1 (a tensão de grampo precisa superar Vr)")
+
     if not 0 < ripple < 1:
         raise ValueError("ondulação do grampo deve estar entre 0 e 100 %")
 
-    vr = n * vout
-    vsnu = 1.3 * vds_max
-    e_lk = 0.5 * llk * ipk**2
-    p_snu = (0.5 * freq * llk * ipk**2)/(1-((vin_max + (vout**n))/vsnu))
+    vsnu = (1 + vsnu_pct) * vds_max
+    #e_lk = 0.5 * llk * ipk**2
+    p_snu_term1 = (0.5 * freq * llk * (ipk**2))
+    # p_snu_term2 = 1 - (vin + (vout*n))
+    p_snu = p_snu_term1 /(1-((vin + (vout*n))/vsnu))
     r = vsnu**2 / p_snu
     dv = ripple * vsnu
     c = p_snu / (freq * vsnu * dv)
 
     return {
-        "Vr": vr,
         "Vsnu": vsnu,
-        "E_lk": e_lk,
+        #"E_lk": e_lk,
         "P_R": p_snu,
         "R": r,
         "C": c,
         "dV": dv,
-        "Vds_pico": vin_max + vsnu,
-        "V_diodo": vsnu,
+        #"Vds_pico": vin_max + vsnu,
+        #"V_diodo": vsnu,
     }
