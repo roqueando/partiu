@@ -50,9 +50,9 @@ class PartiuApp(tk.Tk):
         self.edition = edition
         self.professional = professional
 
-        self.title(f"{APP_NAME} - Component Tracker")
+        self.title("Partiu - Edição Padrão")
         if edition == EDITION_PROFESSIONAL:
-            self.title(f"{APP_NAME} Professional - Component Tracker")
+            self.title("Partiu - Edição Profissional")
         self.geometry("980x620")
         self.minsize(760, 480)
 
@@ -82,7 +82,7 @@ class PartiuApp(tk.Tk):
         )
         version_text = f"v{__version__}"
         if self.edition == EDITION_PROFESSIONAL:
-            version_text += " · Professional"
+            version_text += " · Edição Profissional"
         ttk.Label(sidebar, text=version_text, foreground="#777").pack(
             anchor="w", pady=(0, 12)
         )
@@ -96,18 +96,18 @@ class PartiuApp(tk.Tk):
             self._nav_buttons[key] = btn
 
         ttk.Separator(sidebar).pack(fill="x", pady=12)
-        ttk.Button(sidebar, text="Export database…", command=self.export_database).pack(
+        ttk.Button(sidebar, text="Exportar banco de dados...", command=self.export_database).pack(
             fill="x", pady=2
         )
         if self.professional is not None:
-            ttk.Button(sidebar, text="Exportar planilha…", command=self.export_workbook).pack(
+            ttk.Button(sidebar, text="Exportar planilha...", command=self.export_workbook).pack(
                 fill="x", pady=2
             )
 
         self.content = ttk.Frame(container)
         self.content.pack(side="left", fill="both", expand=True)
 
-        self.status = ttk.Label(self, text="Ready", anchor="w", relief="sunken")
+        self.status = ttk.Label(self, text="Pronto", anchor="w", relief="sunken")
         self.status.pack(side="bottom", fill="x")
 
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -121,7 +121,7 @@ class PartiuApp(tk.Tk):
             tools_menu.add_command(
                 label=tool.label, command=lambda t=tool: self.open_tool(t.id)
             )
-        menubar.add_cascade(label="Tools", menu=tools_menu)
+        menubar.add_cascade(label="Ferramentas", menu=tools_menu)
         self.config(menu=menubar)
 
     # ---------------------------------------------------------------- views
@@ -192,11 +192,11 @@ class PartiuApp(tk.Tk):
     def export_database(self) -> None:
         db_path = get_database_file(self.data_dir, self.edition)
         if not db_path.exists():
-            messagebox.showerror("Export", "Database file not found.")
+            messagebox.showerror("Exportação", "Arquivo de banco de dados não foi encontrado.")
             return
 
         destination = filedialog.asksaveasfilename(
-            title="Export database",
+            title="Exportar banco de dados",
             defaultextension=".db",
             initialfile="partiu.db",
             filetypes=[("SQLite database", "*.db *.sqlite3"), ("All files", "*.*")],
@@ -207,10 +207,10 @@ class PartiuApp(tk.Tk):
         try:
             shutil.copy2(db_path, destination)
         except OSError as exc:
-            messagebox.showerror("Export", f"Export failed:\n{exc}")
+            messagebox.showerror("Exportação", f"Exportação falhou:\n{exc}")
             return
 
-        messagebox.showinfo("Export", f"Database exported to:\n{destination}")
+        messagebox.showinfo("Exportação", f"Banco de dados exportado para:\n{destination}")
 
     def export_workbook(self) -> None:
         destination = filedialog.asksaveasfilename(
