@@ -58,8 +58,8 @@ _RESULT_SECTIONS = [
             ("Pin", "Potência de Entrada", "W"),
             ("n", "Razão de espiras (n = Np/Ns)", "x"),
             ("D", "Duty cycle máx. (D, em Vin min)", "%"),
-            ("D2", "Desmagnetização (D2)", "%"),
-            ("D3", "Tempo ocioso (D3, deve ser > 0)", "%"),
+            #("D2", "Desmagnetização (D2)", "%"),
+            #("D3", "Tempo ocioso (D3, deve ser > 0)", "%"),
             ("D_min", "Duty cycle em Vin max", "%"),
         ],
     ),
@@ -255,7 +255,7 @@ def _fmt(value, unit: str | None) -> str:
     if unit is None:
         return str(int(round(value)))
     if unit == "x":
-        return f"{value:.3f} x"
+        return f"{value:.1f} x"
     if unit == "%":
         return f"{value * 100:.2f} %"
     return _fmt_si(value, unit)

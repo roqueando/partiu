@@ -8,24 +8,24 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from ...domain.engineering.snubber import rcd_clamp
+from ...domain.engineering.snubber import SnubberParams, rcd_clamp, calc_snubber
 
 _INPUTS = [
-    ("vcl_ratio", "Vcl / Vr", "x", "2.0"),
+    ("vsnu_ratio", "Vsnu / Vr", "x", "2.0"),
     ("llk_pct", "Indutância de dispersão", "% de L1", "2"),
-    ("ripple", "Ondulação do grampo", "% de Vcl", "5"),
+    ("ripple", "Ondulação do snubber", "% de vsnu", "5"),
 ]
 
 _RESULTS = [
     ("Vr", "Tensão refletida (n·Vout)", "V"),
-    ("Vcl", "Tensão de grampo (Vcl)", "V"),
+    ("Vsnu", "Tensão de snubber (vsnu)", "V"),
     ("E_lk", "Energia de dispersão por ciclo", "J"),
-    ("P_R", "Potência no resistor do grampo", "W"),
-    ("R", "Resistor do grampo (R)", "Ω"),
-    ("C", "Capacitor do grampo (C)", "F"),
-    ("dV", "Ondulação de Vcl", "V"),
-    ("Vds_pico", "Vds de pico (Vin max + Vcl)", "V"),
-    ("V_diodo", "Tensão reversa do diodo do grampo", "V"),
+    ("P_R", "Potência no resistor do snubber", "W"),
+    ("R", "Resistor do snubber (R)", "Ω"),
+    ("C", "Capacitor do snubber (C)", "F"),
+    ("dV", "Ondulação de vsnu", "V"),
+    ("Vds_pico", "Vds de pico (Vin max + vsnu)", "V"),
+    ("V_diodo", "Tensão reversa do diodo do snubber", "V"),
 ]
 
 _PREFIXES = [(1e-12, "p"), (1e-9, "n"), (1e-6, "µ"), (1e-3, "m"), (1.0, ""), (1e3, "k"), (1e6, "M")]
@@ -52,7 +52,7 @@ class SnubberTab(ttk.Frame):
         self._conv: dict | None = None
         self._context: tuple[float, float, float] | None = None
 
-        inputs = ttk.LabelFrame(self, text="Parâmetros do grampo RCD", padding=10)
+        inputs = ttk.LabelFrame(self, text="Parâmetros do snubber RCD", padding=10)
         inputs.pack(side="left", fill="y", padx=(0, 12))
         for row, (key, label, unit, default) in enumerate(_INPUTS):
             ttk.Label(inputs, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=3)
@@ -67,7 +67,7 @@ class SnubberTab(ttk.Frame):
             inputs,
             text=(
                 "Usa Ipk, L1, n, Vout, Vin max e f\n"
-                "da aba Flyback DCM. Vcl/Vr entre 1,5\n"
+                "da aba Flyback DCM. vsnu/Vr entre 1,5\n"
                 "e 2 é o ponto de partida típico."
             ),
             foreground="#777",
@@ -98,26 +98,29 @@ class SnubberTab(ttk.Frame):
         if self._conv is None or self._context is None:
             return
         try:
-            vcl_ratio = float(self._in_vars["vcl_ratio"].get().replace(",", "."))
+            vsnu_ratio = float(self._in_vars["vsnu_ratio"].get().replace(",", "."))
             llk_pct = float(self._in_vars["llk_pct"].get().replace(",", "."))
             ripple = float(self._in_vars["ripple"].get().replace(",", ".")) / 100
         except ValueError:
-            self._error.set("Todos os campos do grampo devem ser numéricos.")
+            self._error.set("Todos os campos do snubber devem ser numéricos.")
             return
 
         vout, vin_max, freq = self._context
         conv = self._conv
+
         llk = conv["L1"] * llk_pct / 100
         try:
+
             result = rcd_clamp(
                 ipk=conv["IL1_max"],
                 llk=llk,
                 n=conv["n"],
                 vout=vout,
                 vin_max=vin_max,
-                vcl_ratio=vcl_ratio,
+                vsnu_ratio=vsnu_ratio,
                 freq=freq,
                 ripple=ripple,
+                vds_max=conv["Vds_max_vinmax"]
             )
         except ValueError as exc:
             self._error.set(str(exc))
@@ -125,7 +128,7 @@ class SnubberTab(ttk.Frame):
                 var.set("")
             return
 
-        units = {"Vr": "V", "Vcl": "V", "dV": "V", "Vds_pico": "V", "V_diodo": "V",
+        units = {"Vr": "V", "Vsnu": "V", "dV": "V", "Vds_pico": "V", "V_diodo": "V",
                  "E_lk": "J", "P_R": "W", "R": "Ω", "C": "F"}
         for key, _label, _unit in _RESULTS:
             self._out_vars[key].set(_si(result[key], units[key]))

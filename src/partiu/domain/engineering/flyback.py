@@ -60,27 +60,29 @@ def calculate(
     pin = pout / eta                          # input power [W]
 
     # Volt-second balance Vin·D = n·Vout·D2 with D2 = 1 - D - idle_min.
-    n = vin * duty / (vout * (1 - duty - idle_min))
+    n = math.ceil((vin * duty) / (vout * (1 - duty)))
+    new_duty = 1 / (((1/n)*(vin/vout))+1)
     d2 = vin * duty / (n * vout)              # secondary conduction fraction
     d3 = 1 - duty - d2                        # idle fraction (DCM)
 
-    il1_max = 2 * pin / (vin * duty)          # peak primary current [A]
-    il1_avg = il1_max * duty / 2              # avg primary current [A]
-    il1_rms = il1_max * math.sqrt(duty / 3)   # RMS primary current [A]
+    il1_max = 2 * pout / (vin * new_duty)          # peak primary current [A]
+    il1_avg = il1_max * new_duty / 2              # avg primary current [A]
+    il1_rms = il1_max * math.sqrt(new_duty / 3)   # RMS primary current [A]
 
-    lm = (vin * duty) / (il1_max * freq)      # magnetizing inductance [H]
+    lm = (vin * new_duty) / (il1_max * freq)      # magnetizing inductance [H]
     l1 = lm                                   # primary self-inductance [H]
     l2 = lm / n ** 2                          # secondary self-inductance [H]
 
-    il2_max = n * il1_max                     # peak secondary current [A]
+    il2_max = (2 * (vout **2) * n) / (vin * new_duty * rl)                     # peak secondary current [A]
     il2_avg = iout                            # avg secondary current [A]
-    il2_rms = il2_max * math.sqrt(d2 / 3)     # RMS secondary current [A]
+    il2_rms = (2 * vout / rl)  * math.sqrt((vout * n)/(3*vin*new_duty))     # RMS secondary current [A]
 
     delta_vout = vout * ripple                # output voltage ripple [V]
-    c = (iout * duty) / (delta_vout * freq)   # output capacitance [F]
-    ic_rms = math.sqrt(max(il2_rms ** 2 - iout ** 2, 0.0))
+    c = (iout * new_duty) / (delta_vout * freq)   # output capacitance [F]
+    dt = 1-new_duty
+    ic_rms = (vout/rl) * math.sqrt((((dt**2)-(4*dt)+4)/(3*dt))+new_duty)
 
-    d_min = vin * duty / vin_max              # duty at Vin max (constant peak current)
+    d_min = vin * new_duty / vin_max              # duty at Vin max (constant peak current)
     vds_max = vin + vout * n                  # max drain-source voltage @ Vin [V]
     vds_max_vinmax = vin_max + vout * n       # max drain-source voltage @ Vin_max [V]
     vd_max = -((vin_max / n) + vout)          # diode max reverse voltage [V]
@@ -91,7 +93,7 @@ def calculate(
         "Pout": pout,
         "Pin": pin,
         "n": n,
-        "D": duty,
+        "D": new_duty,
         "D2": d2,
         "D3": d3,
         "D_min": d_min,
