@@ -5,6 +5,16 @@ import pytest
 
 from partiu.gui.pdf_report import render_budget_pdf, render_dashboard_pdf
 
+COMPANY = {
+    "nome": "DELLNI Soluções",
+    "razao_social": "DELLNI Soluções Ltda",
+    "cnpj": "11.222.333/0001-81",
+    "endereco": "Rua das Flores, 100",
+    "cidade_uf": "São Paulo/SP",
+    "telefone": "(11) 4000-0000",
+    "email": "contato@dellni.com.br",
+}
+
 
 @pytest.fixture
 def budget():
@@ -48,23 +58,24 @@ def _text(path) -> str:
         return "\n".join(page.extract_text() or "" for page in pdf.pages)
 
 
-def test_client_budget_pdf_has_price_and_no_costs(budget, tmp_path):
+def test_client_budget_pdf_has_company_header_footer_and_price(budget, tmp_path):
     path = tmp_path / "orcamento.pdf"
-    render_budget_pdf(path, budget, ITEMS, "DELLNI Soluções", include_costs=False,
-                      today=date(2026, 1, 10))
+    render_budget_pdf(path, budget, ITEMS, COMPANY, include_costs=False, today=date(2026, 1, 10))
     assert path.read_bytes().startswith(b"%PDF")
     text = _text(path)
     assert "DELLNI Soluções | Orçamento O-1" in text
     assert "Ana <b>Lima</b> & Filhos" in text
     assert "R$ 460,17" in text
     assert "Resistor 10k" in text
+    assert "CNPJ 11.222.333/0001-81" in text
+    assert "Rua das Flores, 100" in text
+    assert "Página 1" in text
     assert "Formação do preço" not in text
 
 
 def test_internal_budget_pdf_includes_price_formation(budget, tmp_path):
     path = tmp_path / "orcamento-interno.pdf"
-    render_budget_pdf(path, budget, ITEMS, "DELLNI Soluções", include_costs=True,
-                      today=date(2026, 1, 10))
+    render_budget_pdf(path, budget, ITEMS, COMPANY, include_costs=True, today=date(2026, 1, 10))
     text = _text(path)
     assert "Formação do preço (uso interno)" in text
     assert "Custo direto" in text
@@ -75,7 +86,7 @@ def test_internal_budget_pdf_includes_price_formation(budget, tmp_path):
 def test_dashboard_pdf_lists_indicators(tmp_path):
     path = tmp_path / "painel.pdf"
     render_dashboard_pdf(path, {"orcamentos_enviados": 3, "valor_enviado": 1234.5},
-                         "DELLNI Soluções", date(2026, 12, 27))
+                         COMPANY, date(2026, 12, 27))
     text = _text(path)
     assert "DELLNI Soluções | Painel de gestão" in text
     assert "Gerado em 27/12/2026" in text

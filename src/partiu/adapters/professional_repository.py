@@ -23,10 +23,10 @@ from ..domain.orcamento import (
     budget_outputs,
 )
 from ..domain.painel import INDICATORS
+from ..domain.empresa import COMPANY_FIELDS, DEFAULT_COMPANY_NAME, validate_company
 from ..domain.parametros import (
     DEFAULT_PARAMETERS,
     PARAM_GARANTIA,
-    PARAM_NOME,
     os_labor_parameter,
     project_labor_parameter,
 )
@@ -138,6 +138,14 @@ class ProfessionalRepository:
         for table, fields in REGISTRIES.values():
             self.conn.execute(_table_sql(table, fields))
             self._ensure_columns(table, fields)
+        columns = ", ".join(f"{f.name} TEXT" for f in COMPANY_FIELDS)
+        self.conn.execute(
+            f"CREATE TABLE IF NOT EXISTS empresa (id INTEGER PRIMARY KEY CHECK (id = 1), {columns})"
+        )
+        self._ensure_columns("empresa", COMPANY_FIELDS)
+        self.conn.execute(
+            "INSERT OR IGNORE INTO empresa (id, nome) VALUES (1, ?)", (DEFAULT_COMPANY_NAME,)
+        )
         self._seed_parameters()
         self.conn.commit()
 
@@ -277,11 +285,18 @@ class ProfessionalRepository:
             if row["orcamento_id"] == code
         ]
 
-    def company_name(self) -> str:
-        row = self.conn.execute(
-            "SELECT valor FROM config_parameter WHERE parametro = ?", (PARAM_NOME,)
-        ).fetchone()
-        return row["valor"] if row and row["valor"] else "DELLNI Soluções"
+    def company_info(self) -> dict[str, Any]:
+        """The company identification printed on the reports."""
+        row = self.conn.execute("SELECT * FROM empresa WHERE id = 1").fetchone()
+        return {field.name: row[field.name] for field in COMPANY_FIELDS}
+
+    def save_company(self, data: dict[str, Any]) -> None:
+        values = validate_company(data)
+        assignments = ", ".join(f"{name} = ?" for name in values)
+        with self.conn:
+            self.conn.execute(
+                f"UPDATE empresa SET {assignments} WHERE id = 1", list(values.values())
+            )
 
     # ------------------------------------------------------------- proposal
 
@@ -297,14 +312,7 @@ class ProfessionalRepository:
         client = self.conn.execute(
             "SELECT nome FROM client WHERE cliente_id = ?", (budget["cliente_id"],)
         ).fetchone()
-        company = self.conn.execute(
-            "SELECT valor FROM config_parameter WHERE parametro = ?", (PARAM_NOME,)
-        ).fetchone()
-        return {
-            **budget,
-            "cliente_nome": client["nome"] if client else "",
-            "empresa": company["valor"] if company else "",
-        }
+        return {**budget, "cliente_nome": client["nome"] if client else ""}
 
     # ------------------------------------------------------- derived values
 

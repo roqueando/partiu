@@ -127,7 +127,6 @@ def test_proposal_sheet_data(repo):
     )
     proposal = repo.proposal("o-1")
     assert proposal["cliente_nome"] == "Ana Lima"
-    assert proposal["empresa"] == "DELLNI Soluções"
     assert proposal["escopo"] == "Conserto de fonte"
     assert proposal["preco_final"] == pytest.approx(100 * FACTOR, abs=0.01)
     assert repo.proposal("nao-existe") is None

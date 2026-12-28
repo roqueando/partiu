@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from .cadastros import ENGINEERING_FRENTE
 
-PARAM_NOME = "Nome comercial"
 PARAM_MOEDA = "Moeda"
 PARAM_OVERHEAD = "Overhead operacional (%)"
 PARAM_CONTINGENCIA = "Reserva técnica / contingência (%)"
@@ -21,7 +20,6 @@ PARAM_VALIDADE = "Validade padrão proposta (dias)"
 
 #: (parametro, valor, descricao), as in the spreadsheet's CONFIG sheet.
 DEFAULT_PARAMETERS: tuple[tuple[str, str, str], ...] = (
-    (PARAM_NOME, "DELLNI Soluções", "Nome exibido na proposta."),
     (PARAM_MOEDA, "BRL (R$)", "Moeda-base."),
     (PARAM_OVERHEAD, "0.12", "Custos indiretos administrativos/estrutura sobre custo direto."),
     (PARAM_CONTINGENCIA, "0.05", "Reserva para risco, retrabalho e variações de escopo."),

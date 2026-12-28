@@ -13,6 +13,7 @@ from ..adapters.professional_export import export_workbook
 from .tools import TOOLS
 from .views.cadastros import CadastrosView
 from .views.detail import PartDetailView
+from .views.empresa import EmpresaView
 from .views.locations import LocationsView
 from .views.painel import PainelView
 from .views.orcamentos import OrcamentosView
@@ -161,6 +162,8 @@ class PartiuApp(tk.Tk):
             return ReparosView(self.content, self.professional, on_status=self._set_status)
         if key == "orcamentos" and self.professional is not None:
             return OrcamentosView(self.content, self.professional, on_status=self._set_status)
+        if key == "empresa" and self.professional is not None:
+            return EmpresaView(self.content, self.professional)
         for workspace in WORKSPACES:
             if workspace.key == key:
                 return WorkspacePlaceholder(self.content, workspace)

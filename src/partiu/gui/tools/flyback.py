@@ -20,6 +20,9 @@ from ...domain.engineering.flyback import calculate, defaults
 from ...domain.engineering import control_loop as loop
 from ...domain.engineering import transformer as transf
 from ...domain.engineering.transformer import design as transf_design
+from .compensator_schematic import HEIGHT as SCHEMATIC_HEIGHT
+from .compensator_schematic import WIDTH as SCHEMATIC_WIDTH
+from .compensator_schematic import draw as draw_compensator
 from .snubber import SnubberTab
 
 #: Suggested free-text terms used by "Find in inventory" (Parts search).
@@ -37,9 +40,9 @@ _INPUT_FIELDS = [
     ("vout", "Vout", "V"),
     ("iout", "Iout", "A"),
     ("ripple", "Ripple", "%"),
-    ("eta", "Efficiency (η)", "%"),
+    ("eta", "Eficiência (η)", "%"),
     ("duty", "Duty cycle (D)", "%"),
-    ("freq", "Frequency (f)", "kHz"),
+    ("freq", "Frequência (f)", "kHz"),
 ]
 
 #: Result sections: (title, search button label, search key, [(key, label, unit)]).
@@ -47,50 +50,52 @@ _INPUT_FIELDS = [
 _RESULT_SECTIONS = [
     (
         "Conversor DC-DC",
-        "Find inductor / transformer…",
+        "Achar indutor / transformador…",
         "inductor",
         [
-            ("RL", "Load resistance", "Ω"),
-            ("Pout", "Output power", "W"),
-            ("Pin", "Input power", "W"),
-            ("n", "Turns ratio (n)", None),
-            ("D", "Duty cycle (recalc)", "%"),
-            ("D_min", "Duty cycle (min)", "%"),
+            ("RL", "Resistência de Carga", "Ω"),
+            ("Pout", "Potência de Saída", "W"),
+            ("Pin", "Potência de Entrada", "W"),
+            ("n", "Razão de espiras (n = Np/Ns)", "x"),
+            ("D", "Duty cycle máx. (D, em Vin min)", "%"),
+            ("D2", "Desmagnetização (D2)", "%"),
+            ("D3", "Tempo ocioso (D3, deve ser > 0)", "%"),
+            ("D_min", "Duty cycle em Vin max", "%"),
         ],
     ),
     (
         "Primário (L1 / MOSFET)",
-        "Find MOSFET…",
+        "Achar MOSFET…",
         "mosfet",
         [
-            ("IL1_max", "L1 max current", "A"),
-            ("IL1_avg", "L1 avg current", "A"),
-            ("IL1_rms", "L1 RMS current", "A"),
-            ("L1", "L1 inductance", "H"),
+            ("IL1_max", "Corrente máxima de L1", "A"),
+            ("IL1_avg", "Corrente média de L1", "A"),
+            ("IL1_rms", "Corrente RMS de L1", "A"),
+            ("Lm", "Indutância de magnetização (Lm = L1)", "H"),
             ("Vds_max", "Vds max @ Vin", "V"),
             ("Vds_max_vinmax", "Vds max @ Vin_max", "V"),
         ],
     ),
     (
         "Secundário (L2 / Diodo)",
-        "Find diode…",
+        "Achar diodo…",
         "diode",
         [
-            ("IL2_max", "L2 max current", "A"),
-            ("IL2_avg", "L2 avg current", "A"),
-            ("IL2_rms", "L2 RMS current", "A"),
-            ("L2", "L2 inductance", "H"),
-            ("VD_max", "Diode reverse voltage", "V"),
+            ("IL2_max", "Corrente máxima de L2", "A"),
+            ("IL2_avg", "Corrente média de L2", "A"),
+            ("IL2_rms", "Corrente RMS de L2", "A"),
+            ("L2", "Indutância de L2 (Lm / n²)", "H"),
+            ("VD_max", "Tensão reversa do diodo", "V"),
         ],
     ),
     (
         "Capacitor de saída",
-        "Find capacitor…",
+        "Achar capacitor…",
         "capacitor",
         [
-            ("delta_Vout", "Output ripple (ΔVout)", "V"),
-            ("C", "Output capacitance", "F"),
-            ("IC_rms", "Capacitor RMS current", "A"),
+            ("delta_Vout", "Ripple de Saída (ΔVout)", "V"),
+            ("C", "Capacitância de Saída", "F"),
+            ("IC_rms", "Corrente RMS do Capacitor", "A"),
         ],
     ),
 ]
@@ -249,6 +254,8 @@ def _fmt_si(value: float, unit: str) -> str:
 def _fmt(value, unit: str | None) -> str:
     if unit is None:
         return str(int(round(value)))
+    if unit == "x":
+        return f"{value:.3f} x"
     if unit == "%":
         return f"{value * 100:.2f} %"
     return _fmt_si(value, unit)
@@ -278,12 +285,20 @@ def _fmt_tf(value, unit: str | None) -> str:
     return f"{value:.4g} {unit}"
 
 
+def _schematic_values(components: dict[str, float], rin: float) -> dict[str, str]:
+    """Formatted value of each compensator part, keyed as the schematic expects."""
+    values = {"Rin": _fmt_si(rin, "Ω")}
+    for key, value in components.items():
+        values[key] = _fmt_si(value, "Ω" if key.startswith("R") else "F")
+    return values
+
+
 class FlybackToolDialog(tk.Toplevel):
     """Modal dialog with three tabs: converter, HF transformer, assembly."""
 
     def __init__(self, master, search_inventory: Callable[[str], None] | None = None):
         super().__init__(master)
-        self.title("Flyback DCM calculator")
+        self.title("Calculador de Conversor Flyback DCM")
         self.resizable(False, False)
         self.transient(master)
 
@@ -324,7 +339,7 @@ class FlybackToolDialog(tk.Toplevel):
 
     def _build_calculator_tab(self, notebook) -> None:
         tab = ttk.Frame(notebook, padding=12)
-        notebook.add(tab, text="Flyback DCM")
+        notebook.add(tab, text="Conversor Flyback DCM")
 
         # ---- inputs (left) ----
         inputs = ttk.LabelFrame(tab, text="Parâmetros do conversor", padding=10)
@@ -344,12 +359,12 @@ class FlybackToolDialog(tk.Toplevel):
             )
             self._in_vars[key] = var
 
-        ttk.Button(inputs, text="Calculate", command=self._calculate).grid(
+        ttk.Button(inputs, text="Calcular", command=self._calculate).grid(
             row=len(_INPUT_FIELDS), column=0, columnspan=3, sticky="ew", pady=(8, 0)
         )
         ttk.Label(
             inputs,
-            text="Dica: dimensione Iout com margem\n(ex.: 25% acima, como no projeto).",
+            text="Dica: dimensione a corrente com margem\n(ex.: 25% acima de Iout).",
             foreground="#777",
             justify="left",
         ).grid(row=len(_INPUT_FIELDS) + 1, column=0, columnspan=3, sticky="w", pady=(8, 0))
@@ -627,7 +642,7 @@ class FlybackToolDialog(tk.Toplevel):
             freq = float(self._in_vars["freq"].get()) * 1000
         except ValueError:
             messagebox.showerror(
-                "Invalid input", "Todos os campos devem ser numéricos."
+                "Entrada inválida", "Todos os campos devem ser numéricos."
             )
             return False
 
@@ -876,6 +891,14 @@ class FlybackToolDialog(tk.Toplevel):
         detail_frame.pack(fill="x", pady=(8, 0))
         ttk.Label(detail_frame, textvariable=self._c_detail_var, justify="left").pack(anchor="w")
 
+        schematic_frame = ttk.LabelFrame(results, text="Esquemático do compensador", padding=8)
+        schematic_frame.pack(fill="x", pady=(8, 0))
+        self._c_canvas = tk.Canvas(
+            schematic_frame, width=SCHEMATIC_WIDTH, height=SCHEMATIC_HEIGHT,
+            background="white", highlightthickness=0,
+        )
+        self._c_canvas.pack(anchor="w")
+
         ttk.Label(results, textvariable=self._c_reason_var, foreground="#555",
                   wraplength=640, justify="left").pack(anchor="w", pady=(8, 0))
         ttk.Label(results, textvariable=self._c_warn_var, foreground="#b60",
@@ -938,17 +961,8 @@ class FlybackToolDialog(tk.Toplevel):
             f"{selected.label}: margem obtida {selected.pm_deg:.1f}° "
             f"(alvo {values['pm']:.0f}°)",
         ]
-        if selected.components:
-            comp = selected.components
-            lines.append(f"Cf = {_fmt_si(comp['Cf'], 'F')}")
-            if "Rf" in comp:
-                lines.append(f"Rf = {_fmt_si(comp['Rf'], 'Ω')}")
-                lines.append(f"Cp = {_fmt_si(comp['Cp'], 'F')}")
-        else:
-            lines.append(
-                "Tipo III: a realização com dois pares RC não é calculada aqui; "
-                "use os zeros e polos da tabela."
-            )
+        parts = _schematic_values(selected.components, values["rin"] * 1000)
+        draw_compensator(self._c_canvas, selected.stages, parts)
         self._c_detail_var.set("\n".join(lines))
         self._c_reason_var.set(loop.reason(plant, fc, selected))
         self._c_warn_var.set(

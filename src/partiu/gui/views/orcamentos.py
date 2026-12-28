@@ -111,7 +111,7 @@ class ReportView(ttk.Frame):
                 destination,
                 self._budget,
                 self.db.budget_items(code),
-                self.db.company_name(),
+                self.db.company_info(),
                 include_costs=bool(self._include_costs.get()),
                 today=date.today(),
             )

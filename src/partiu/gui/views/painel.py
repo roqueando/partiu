@@ -64,7 +64,7 @@ class PainelView(ttk.Frame):
             return
         try:
             render_dashboard_pdf(
-                destination, self.repo.dashboard(), self.repo.company_name(), date.today()
+                destination, self.repo.dashboard(), self.repo.company_info(), date.today()
             )
         except OSError as exc:
             messagebox.showerror("Relatório", f"Não foi possível salvar o PDF:\n{exc}")

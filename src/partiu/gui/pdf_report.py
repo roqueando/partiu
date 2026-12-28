@@ -23,6 +23,8 @@ _BODY = _STYLES["BodyText"]
 _CELL = ParagraphStyle("PartiuCell", parent=_BODY, fontSize=9, leading=11)
 _PRICE = ParagraphStyle("PartiuPrice", parent=_BODY, fontSize=18, leading=22, spaceAfter=4)
 _FOOTER = ParagraphStyle("PartiuFooter", parent=_BODY, fontSize=8, textColor=colors.grey)
+_PAGE_FOOTER = ParagraphStyle("PartiuPageFooter", parent=_BODY, fontSize=7.5, leading=9.5,
+                              textColor=colors.HexColor("#555555"))
 
 
 def _text(value: Any) -> str:
@@ -44,6 +46,32 @@ def _percent(value: float | None) -> str:
 
 def _number(value: float | None) -> str:
     return "" if value is None else format_number(value)
+
+
+def _company_name(company: dict[str, Any]) -> str:
+    return _text(company.get("nome")) or "DELLNI Soluções"
+
+
+def _footer_lines(company: dict[str, Any]) -> list[str]:
+    """Identification lines printed at the bottom of every page."""
+    first = [
+        company.get("razao_social"),
+        f"CNPJ {company['cnpj']}" if company.get("cnpj") else None,
+        f"IE {company['inscricao_estadual']}" if company.get("inscricao_estadual") else None,
+    ]
+    address = [
+        company.get("endereco"),
+        company.get("cidade_uf"),
+        f"CEP {company['cep']}" if company.get("cep") else None,
+    ]
+    contact = [
+        company.get("telefone"),
+        company.get("email"),
+        company.get("site"),
+        company.get("responsavel"),
+    ]
+    lines = [" · ".join(p for p in parts if p) for parts in (first, address, contact)]
+    return [line for line in lines if line]
 
 
 def _table(
@@ -68,32 +96,51 @@ def _table(
     return table
 
 
-def _document(path: Path | str, title: str, author: str) -> SimpleDocTemplate:
-    return SimpleDocTemplate(
+def _build(path: Path | str, title: str, company: dict[str, Any], story: list[Any]) -> None:
+    doc = SimpleDocTemplate(
         str(path),
         pagesize=A4,
         leftMargin=2 * cm,
         rightMargin=2 * cm,
         topMargin=2 * cm,
-        bottomMargin=2 * cm,
+        bottomMargin=3 * cm,
         title=title,
-        author=author,
+        author=_company_name(company),
     )
+    lines = _footer_lines(company)
+
+    def draw_footer(canvas, document) -> None:
+        canvas.saveState()
+        y = 1.6 * cm
+        if lines:
+            footer = Paragraph("<br/>".join(escape(line) for line in lines), _PAGE_FOOTER)
+            _, height = footer.wrap(A4[0] - 4 * cm, 2 * cm)
+            footer.drawOn(canvas, 2 * cm, y + 0.2 * cm)
+            y = y + height + 0.2 * cm
+        canvas.setStrokeColor(colors.HexColor("#BBBBBB"))
+        canvas.line(2 * cm, y, A4[0] - 2 * cm, y)
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#555555"))
+        canvas.drawRightString(A4[0] - 2 * cm, y - 0.4 * cm, f"Página {document.page}")
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
 
 
 def render_budget_pdf(
     path: Path | str,
     budget: dict[str, Any],
     items: list[dict[str, Any]],
-    company: str,
+    company: dict[str, Any],
     include_costs: bool,
     today: date,
 ) -> None:
     """Budget report. ``include_costs`` adds item costs and the price formation (internal use)."""
     code = budget["orcamento_id"]
+    name = _company_name(company)
     width = A4[0] - 4 * cm
     story: list[Any] = [
-        Paragraph(escape(f"{company} | Orçamento {code}"), _TITLE),
+        Paragraph(escape(f"{name} | Orçamento {code}"), _TITLE),
         Spacer(1, 4),
     ]
 
@@ -172,13 +219,13 @@ def render_budget_pdf(
         story += [Paragraph("Condições, exclusões e observações", _HEADING), _cell(budget["condicoes"])]
 
     story += [Spacer(1, 16), Paragraph(escape(f"Gerado em {today.strftime('%d/%m/%Y')}"), _FOOTER)]
-    _document(path, f"Orçamento {code}", company).build(story)
+    _build(path, f"Orçamento {code}", company, story)
 
 
 def render_dashboard_pdf(
     path: Path | str,
     values: dict[str, float],
-    company: str,
+    company: dict[str, Any],
     today: date,
 ) -> None:
     """Painel report: the eight indicators as a table."""
@@ -190,9 +237,9 @@ def render_dashboard_pdf(
         rows.append([_cell(indicator.label), shown])
 
     story = [
-        Paragraph(escape(f"{company} | Painel de gestão"), _TITLE),
+        Paragraph(escape(f"{_company_name(company)} | Painel de gestão"), _TITLE),
         Paragraph(escape(f"Gerado em {today.strftime('%d/%m/%Y')}"), _FOOTER),
         Spacer(1, 12),
         _table(rows, [width - 5 * cm, 5 * cm], right_columns=(1,), header=True),
     ]
-    _document(path, "Painel de gestão", company).build(story)
+    _build(path, "Painel de gestão", company, story)

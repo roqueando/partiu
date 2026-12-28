@@ -18,4 +18,5 @@ WORKSPACES: tuple[Workspace, ...] = (
     Workspace("projetos", "Projetos", "Projetos, lista de materiais e cálculos."),
     Workspace("reparos", "Reparos", "Ordens de serviço, itens e checklists elétricos."),
     Workspace("orcamentos", "Orçamentos", "Orçamentos, itens e propostas."),
+    Workspace("empresa", "Empresa", "Dados da empresa que saem nos PDFs."),
 )

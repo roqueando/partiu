@@ -128,8 +128,8 @@ class LoopDesign:
     * ``stages``      — number of lead stages (0, 1 or 2)
     * ``pm_deg``      — phase margin achieved at the crossover [deg]
     * ``feasible``    — target met with a single-stage lead within the limit
-    * ``components``  — op-amp values (``Cf``, ``Rf``, ``Cp``) for Tipo I/II,
-      empty for Tipo III (needs two RC networks, not computed)
+    * ``components``  — op-amp values: ``Cf``, ``Rf``, ``Cp`` (Tipo II/III) and
+      ``Rg``, ``Cg`` (Tipo III input network). Rin is the input resistor.
     """
 
     stages: int
@@ -213,16 +213,18 @@ def design(plant: Plant, fc_hz: float, pm_target_deg: float, stages: int, rin: f
 
 
 def _components(comp: Compensator, rin: float) -> dict[str, float]:
-    """Op-amp values for an inverting error amp, ``Ca = Zf/Rin``.
+    """Op-amp values for an inverting error amp, ``Ca = Zf/Zi``.
 
-    Exact for ``Zf = (1+s·Rf·Cf) / (s·(Cf+Cp)·(1+s·Rf·Cf·Cp/(Cf+Cp)))``, with
-    ``Ct = Cf+Cp``: ``K = 1/(Rin·Ct)``, ``ωz = 1/(Rf·Cf)``, ``ωp = Ct/(Rf·Cf·Cp)``.
+    Tipo I/II: ``Zi = Rin``, ``Zf = (Rf + 1/sCf) ∥ 1/sCp``. With ``Ct = Cf+Cp``:
+    ``K = 1/(Rin·Ct)``, ``ωz = 1/(Rf·Cf)``, ``ωp = Ct/(Rf·Cf·Cp)``.
 
-    Tipo I:  Ct = Cf = 1/(K·Rin).
-    Tipo II: Cp = Ct·ωz/ωp, Cf = Ct − Cp, Rf = 1/(ωz·Cf).
+        Tipo I:  Ct = Cf = 1/(K·Rin).
+        Tipo II: Cp = Ct·ωz/ωp, Cf = Ct − Cp, Rf = 1/(ωz·Cf).
+
+    Tipo III adds ``Zi = Rin ∥ (Rg + 1/sCg)``, which gives the second zero and
+    pole: ``ωz2 = 1/((Rin+Rg)·Cg)``, ``ωp2 = 1/(Rg·Cg)``, so
+    ``Cg = (1/ωz2 − 1/ωp2)/Rin`` and ``Rg = 1/(ωp2·Cg)``.
     """
-    if len(comp.zeros_hz) > 1:
-        return {}
     ct = 1.0 / (comp.k * rin)
     if not comp.zeros_hz:
         return {"Cf": ct}
@@ -233,7 +235,17 @@ def _components(comp: Compensator, rin: float) -> dict[str, float]:
     cp = ct * wz / wp
     cf = ct - cp
     rf = 1.0 / (wz * cf)
-    return {"Cf": cf, "Rf": rf, "Cp": cp}
+    values = {"Cf": cf, "Rf": rf, "Cp": cp}
+    if len(comp.zeros_hz) < 2:
+        return values
+    wz2 = 2 * math.pi * comp.zeros_hz[1]
+    wp2 = 2 * math.pi * comp.poles_hz[1]
+    if wp2 <= wz2 * (1 + 1e-9):
+        return {}
+    cg = (1.0 / wz2 - 1.0 / wp2) / rin
+    rg = 1.0 / (wp2 * cg)
+    values.update({"Rg": rg, "Cg": cg})
+    return values
 
 
 def compare(plant: Plant, fc_hz: float, pm_target_deg: float, rin: float) -> list[LoopDesign]:

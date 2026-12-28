@@ -28,19 +28,19 @@ class Tool:
 
 
 TOOLS: list[Tool] = [
-    Tool(id="flyback_dcm", label="Flyback DCM calculator…", launch=flyback_launch),
+    Tool(id="flyback_dcm", label="Calculador de Conversor Flyback DCM", launch=flyback_launch),
     Tool(
         id="transformer_id",
-        label="Identificar transformador (flyback / AC)…",
+        label="Identificador de Transformador (flyback / AC)…",
         launch=transformer_id_launch,
     ),
     Tool(
         id="commercial_values",
-        label="Valores comerciais (commercial values)",
+        label="Valores comerciais (Componentes Passivos)",
         launch=eseries_launch,
     ),
-    Tool(id="mouser_lookup", label="Mouser lookup…", launch=mouser_launch),
-    Tool(id="repairs", label="Reparos…", launch=repairs_launch),
+    Tool(id="mouser_lookup", label="Buscador Mouser", launch=mouser_launch),
+    Tool(id="repairs", label="Reparos", launch=repairs_launch),
     Tool(
         id="pic_programmer",
         label="Programador PIC10/12/16 (K150)…",

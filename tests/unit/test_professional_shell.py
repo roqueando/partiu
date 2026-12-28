@@ -8,7 +8,7 @@ from partiu.gui.workspaces import WORKSPACES
 
 def test_workspace_keys_are_unique():
     keys = [ws.key for ws in WORKSPACES]
-    assert keys == ["painel", "cadastros", "projetos", "reparos", "orcamentos"]
+    assert keys == ["painel", "cadastros", "projetos", "reparos", "orcamentos", "empresa"]
 
 
 @pytest.fixture
