@@ -101,9 +101,9 @@ def test_type_ii_components_match_op_amp_relations():
     assert ct / (rf * cf * cp) == pytest.approx(wp)
 
 
-def test_type_iii_has_no_component_values():
+def test_type_iii_has_component_values():
     d = design(_plant(), 6500.0, 60.0, stages=2, rin=10e3)
-    assert d.components == {}
+    assert set(d.components) == {"Cf", "Rf", "Cp", "Rg", "Cg"}
     assert len(d.compensator.zeros_hz) == 2
 
 

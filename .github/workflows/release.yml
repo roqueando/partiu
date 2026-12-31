@@ -115,14 +115,12 @@ jobs:
         if: runner.os == 'Windows'
         run: python scripts/make_icons.py ico
 
-      - name: Build Windows installer
+      - name: Build Windows app
         if: runner.os == 'Windows'
         run: >-
           python -m nuitka --standalone
-          --windows-create-installer
-          --windows-installer-output=Partiu-Setup.exe
-          --windows-installer-shortcuts=desktop,start-menu
-          --windows-installer-mode=user
+          --output-dir=dist
+          --output-folder-name=Partiu
           --windows-icon-from-ico=partiu.ico
           --windows-console-mode=disable
           "--company-name=fabryk industries"
@@ -147,6 +145,26 @@ jobs:
           --output-filename=Partiu.exe
           --assume-yes-for-downloads
           run.py
+
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress
+          }
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" `
+            /DVERSION=$env:VERSION `
+            "/DSOURCE_DIR=$PWD\dist\Partiu" `
+            "/DICON_FILE=$PWD\partiu.ico" `
+            "/DOUTFILE=$PWD\Partiu-Setup.exe" `
+            installer\partiu.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Sign Windows installer (only with cert)
         if: runner.os == 'Windows'

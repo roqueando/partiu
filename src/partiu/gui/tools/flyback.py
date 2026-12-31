@@ -16,10 +16,14 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable
 
-from ...domain.engineering.flyback import calculate, defaults
+from ...domain.engineering.flyback import calculate, defaults, from_inductors
 from ...domain.engineering import control_loop as loop
 from ...domain.engineering import transformer as transf
 from ...domain.engineering.transformer import design as transf_design
+from .compensator_schematic import HEIGHT as SCHEMATIC_HEIGHT
+from .compensator_schematic import WIDTH as SCHEMATIC_WIDTH
+from .compensator_schematic import draw as draw_compensator
+from .snubber import SnubberTab
 
 #: Suggested free-text terms used by "Find in inventory" (Parts search).
 _SEARCH_TERMS = {
@@ -36,9 +40,9 @@ _INPUT_FIELDS = [
     ("vout", "Vout", "V"),
     ("iout", "Iout", "A"),
     ("ripple", "Ripple", "%"),
-    ("eta", "Efficiency (η)", "%"),
+    ("eta", "Eficiência (η)", "%"),
     ("duty", "Duty cycle (D)", "%"),
-    ("freq", "Frequency (f)", "kHz"),
+    ("freq", "Frequência (f)", "kHz"),
 ]
 
 #: Result sections: (title, search button label, search key, [(key, label, unit)]).
@@ -46,50 +50,52 @@ _INPUT_FIELDS = [
 _RESULT_SECTIONS = [
     (
         "Conversor DC-DC",
-        "Find inductor / transformer…",
+        "Achar indutor / transformador…",
         "inductor",
         [
-            ("RL", "Load resistance", "Ω"),
-            ("Pout", "Output power", "W"),
-            ("Pin", "Input power", "W"),
-            ("n", "Turns ratio (n)", None),
-            ("D", "Duty cycle (recalc)", "%"),
-            ("D_min", "Duty cycle (min)", "%"),
+            ("RL", "Resistência de Carga", "Ω"),
+            ("Pout", "Potência de Saída", "W"),
+            ("Pin", "Potência de Entrada", "W"),
+            ("n", "Razão de espiras (n = Np/Ns)", "x"),
+            ("D", "Duty cycle máx. (D, em Vin min)", "%"),
+            #("D2", "Desmagnetização (D2)", "%"),
+            #("D3", "Tempo ocioso (D3, deve ser > 0)", "%"),
+            ("D_min", "Duty cycle em Vin max", "%"),
         ],
     ),
     (
         "Primário (L1 / MOSFET)",
-        "Find MOSFET…",
+        "Achar MOSFET…",
         "mosfet",
         [
-            ("IL1_max", "L1 max current", "A"),
-            ("IL1_avg", "L1 avg current", "A"),
-            ("IL1_rms", "L1 RMS current", "A"),
-            ("L1", "L1 inductance", "H"),
+            ("IL1_max", "Corrente máxima de L1", "A"),
+            ("IL1_avg", "Corrente média de L1", "A"),
+            ("IL1_rms", "Corrente RMS de L1", "A"),
+            ("Lm", "Indutância de magnetização (Lm = L1)", "H"),
             ("Vds_max", "Vds max @ Vin", "V"),
             ("Vds_max_vinmax", "Vds max @ Vin_max", "V"),
         ],
     ),
     (
         "Secundário (L2 / Diodo)",
-        "Find diode…",
+        "Achar diodo…",
         "diode",
         [
-            ("IL2_max", "L2 max current", "A"),
-            ("IL2_avg", "L2 avg current", "A"),
-            ("IL2_rms", "L2 RMS current", "A"),
-            ("L2", "L2 inductance", "H"),
-            ("VD_max", "Diode reverse voltage", "V"),
+            ("IL2_max", "Corrente máxima de L2", "A"),
+            ("IL2_avg", "Corrente média de L2", "A"),
+            ("IL2_rms", "Corrente RMS de L2", "A"),
+            ("L2", "Indutância de L2 (Lm / n²)", "H"),
+            ("VD_max", "Tensão reversa do diodo", "V"),
         ],
     ),
     (
         "Capacitor de saída",
-        "Find capacitor…",
+        "Achar capacitor…",
         "capacitor",
         [
-            ("delta_Vout", "Output ripple (ΔVout)", "V"),
-            ("C", "Output capacitance", "F"),
-            ("IC_rms", "Capacitor RMS current", "A"),
+            ("delta_Vout", "Ripple de Saída (ΔVout)", "V"),
+            ("C", "Capacitância de Saída", "F"),
+            ("IC_rms", "Corrente RMS do Capacitor", "A"),
         ],
     ),
 ]
@@ -248,6 +254,8 @@ def _fmt_si(value: float, unit: str) -> str:
 def _fmt(value, unit: str | None) -> str:
     if unit is None:
         return str(int(round(value)))
+    if unit == "x":
+        return f"{value:.1f} x"
     if unit == "%":
         return f"{value * 100:.2f} %"
     return _fmt_si(value, unit)
@@ -277,12 +285,20 @@ def _fmt_tf(value, unit: str | None) -> str:
     return f"{value:.4g} {unit}"
 
 
+def _schematic_values(components: dict[str, float], rin: float) -> dict[str, str]:
+    """Formatted value of each compensator part, keyed as the schematic expects."""
+    values = {"Rin": _fmt_si(rin, "Ω")}
+    for key, value in components.items():
+        values[key] = _fmt_si(value, "Ω" if key.startswith("R") else "F")
+    return values
+
+
 class FlybackToolDialog(tk.Toplevel):
     """Modal dialog with three tabs: converter, HF transformer, assembly."""
 
     def __init__(self, master, search_inventory: Callable[[str], None] | None = None):
         super().__init__(master)
-        self.title("Flyback DCM calculator")
+        self.title("Calculador de Conversor Flyback DCM")
         self.resizable(False, False)
         self.transient(master)
 
@@ -317,40 +333,77 @@ class FlybackToolDialog(tk.Toplevel):
         self._build_transformer_tab(notebook)
         self._build_assembly_tab(notebook)
         self._build_control_tab(notebook)
+        self._snubber = SnubberTab(notebook)
 
     # ---------------------------------------------------------------- tab 1
 
     def _build_calculator_tab(self, notebook) -> None:
         tab = ttk.Frame(notebook, padding=12)
-        notebook.add(tab, text="Flyback DCM")
+        notebook.add(tab, text="Conversor Flyback DCM")
 
         # ---- inputs (left) ----
         inputs = ttk.LabelFrame(tab, text="Parâmetros do conversor", padding=10)
         inputs.pack(side="left", fill="y", padx=(0, 12))
 
         defaults_ = defaults()
+        self._in_entries: dict[str, ttk.Entry] = {}
         for i, (key, label, unit) in enumerate(_INPUT_FIELDS):
             ttk.Label(inputs, text=label).grid(
                 row=i, column=0, sticky="w", padx=(0, 8), pady=3
             )
             var = tk.StringVar(value=str(defaults_[key]))
-            ttk.Entry(inputs, textvariable=var, width=10).grid(
-                row=i, column=1, sticky="w", pady=3
-            )
+            entry = ttk.Entry(inputs, textvariable=var, width=10)
+            entry.grid(row=i, column=1, sticky="w", pady=3)
+            self._in_entries[key] = entry
             ttk.Label(inputs, text=unit).grid(
                 row=i, column=2, sticky="w", padx=(4, 0), pady=3
             )
             self._in_vars[key] = var
 
-        ttk.Button(inputs, text="Calculate", command=self._calculate).grid(
-            row=len(_INPUT_FIELDS), column=0, columnspan=3, sticky="ew", pady=(8, 0)
+        row = len(_INPUT_FIELDS)
+        self._use_inductors = tk.BooleanVar(master=self, value=False)
+        ttk.Checkbutton(
+            inputs,
+            text="Usar L1/L2 informados",
+            variable=self._use_inductors,
+            command=self._toggle_inductor_mode,
+        ).grid(row=row, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self._l_vars: dict[str, tk.StringVar] = {}
+        self._l_entries: dict[str, ttk.Entry] = {}
+        for offset, (key, label) in enumerate(
+            (("l1", "L1 (primário)"), ("l2", "L2 (secundário)")), start=1
+        ):
+            r = row + offset
+            ttk.Label(inputs, text=label).grid(
+                row=r, column=0, sticky="w", padx=(0, 8), pady=3
+            )
+            var = tk.StringVar()
+            entry = ttk.Entry(inputs, textvariable=var, width=12, state="readonly")
+            entry.grid(row=r, column=1, sticky="w", pady=3)
+            ttk.Label(inputs, text="µH").grid(
+                row=r, column=2, sticky="w", padx=(4, 0), pady=3
+            )
+            self._l_vars[key] = var
+            self._l_entries[key] = entry
+        row += 3
+
+        ttk.Button(inputs, text="Calcular", command=self._calculate).grid(
+            row=row, column=0, columnspan=3, sticky="ew", pady=(8, 0)
         )
         ttk.Label(
             inputs,
-            text="Dica: dimensione Iout com margem\n(ex.: 25% acima, como no projeto).",
+            text="Com L1/L2 fixos o duty é recalculado\ncom a energia dos indutores.",
             foreground="#777",
             justify="left",
-        ).grid(row=len(_INPUT_FIELDS) + 1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ).grid(row=row + 1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self._conv_note_var = tk.StringVar(value="")
+        ttk.Label(
+            inputs,
+            textvariable=self._conv_note_var,
+            foreground="#b60",
+            justify="left",
+            wraplength=230,
+        ).grid(row=row + 2, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         # ---- results (right) --
         results = ttk.Frame(tab)
@@ -606,6 +659,22 @@ class FlybackToolDialog(tk.Toplevel):
             return
         self._calculate_assembly()
         self._calculate_control()
+        self._snubber.refresh(
+            self._conv_result,
+            float(self._in_vars["vin"].get()),
+            float(self._in_vars["vout"].get()),
+            float(self._in_vars["vin_max"].get()),
+            float(self._in_vars["freq"].get()) * 1000,
+        )
+
+    def _toggle_inductor_mode(self) -> None:
+        """Switch between designing L1/L2 and using the informed inductors."""
+        fixed = self._use_inductors.get()
+        state = "normal" if fixed else "readonly"
+        for entry in self._l_entries.values():
+            entry.configure(state=state)
+        self._in_entries["duty"].configure(state="disabled" if fixed else "normal")
+        self._calculate()
 
     def _calculate_converter(self) -> bool:
         try:
@@ -619,24 +688,63 @@ class FlybackToolDialog(tk.Toplevel):
             freq = float(self._in_vars["freq"].get()) * 1000
         except ValueError:
             messagebox.showerror(
-                "Invalid input", "Todos os campos devem ser numéricos."
+                "Entrada inválida", "Todos os campos devem ser numéricos."
             )
             return False
 
-        try:
-            result = calculate(
-                vin=vin,
-                vin_max=vin_max,
-                vout=vout,
-                iout=iout,
-                ripple=ripple,
-                eta=eta,
-                duty=duty,
-                freq=freq,
+        fixed = self._use_inductors.get()
+        if fixed:
+            try:
+                l1 = float(self._l_vars["l1"].get().replace(",", ".")) * 1e-6
+                l2 = float(self._l_vars["l2"].get().replace(",", ".")) * 1e-6
+            except ValueError:
+                messagebox.showerror(
+                    "Entrada inválida", "L1 e L2 devem ser numéricos (em µH)."
+                )
+                return False
+            try:
+                result = from_inductors(
+                    vin=vin,
+                    vin_max=vin_max,
+                    vout=vout,
+                    iout=iout,
+                    ripple=ripple,
+                    eta=eta,
+                    freq=freq,
+                    l1=l1,
+                    l2=l2,
+                )
+            except ValueError as exc:
+                messagebox.showerror("Indutores L1/L2", str(exc))
+                return False
+        else:
+            try:
+                result = calculate(
+                    vin=vin,
+                    vin_max=vin_max,
+                    vout=vout,
+                    iout=iout,
+                    ripple=ripple,
+                    eta=eta,
+                    duty=duty,
+                    freq=freq,
+                )
+            except ValueError as exc:
+                messagebox.showerror("Invalid input", str(exc))
+                return False
+            self._l_vars["l1"].set(f"{result['L1'] * 1e6:.9g}")
+            self._l_vars["l2"].set(f"{result['L2'] * 1e6:.9g}")
+
+        if fixed:
+            note = (
+                f"Indutores fixos: n = {result['n']:.3f}, D = {result['D'] * 100:.2f} %, "
+                f"D2 = {result['D2'] * 100:.2f} %, D3 = {result['D3'] * 100:.2f} %."
             )
-        except ValueError as exc:
-            messagebox.showerror("Invalid input", str(exc))
-            return False
+            if result["D3"] <= 0.005:
+                note += " D3 muito baixo: no limite DCM/CCM."
+            self._conv_note_var.set(note)
+        else:
+            self._conv_note_var.set("")
 
         self._conv_result = result
         for _sec_title, _btn_label, _search_key, fields in _RESULT_SECTIONS:
@@ -868,6 +976,14 @@ class FlybackToolDialog(tk.Toplevel):
         detail_frame.pack(fill="x", pady=(8, 0))
         ttk.Label(detail_frame, textvariable=self._c_detail_var, justify="left").pack(anchor="w")
 
+        schematic_frame = ttk.LabelFrame(results, text="Esquemático do compensador", padding=8)
+        schematic_frame.pack(fill="x", pady=(8, 0))
+        self._c_canvas = tk.Canvas(
+            schematic_frame, width=SCHEMATIC_WIDTH, height=SCHEMATIC_HEIGHT,
+            background="white", highlightthickness=0,
+        )
+        self._c_canvas.pack(anchor="w")
+
         ttk.Label(results, textvariable=self._c_reason_var, foreground="#555",
                   wraplength=640, justify="left").pack(anchor="w", pady=(8, 0))
         ttk.Label(results, textvariable=self._c_warn_var, foreground="#b60",
@@ -930,17 +1046,8 @@ class FlybackToolDialog(tk.Toplevel):
             f"{selected.label}: margem obtida {selected.pm_deg:.1f}° "
             f"(alvo {values['pm']:.0f}°)",
         ]
-        if selected.components:
-            comp = selected.components
-            lines.append(f"Cf = {_fmt_si(comp['Cf'], 'F')}")
-            if "Rf" in comp:
-                lines.append(f"Rf = {_fmt_si(comp['Rf'], 'Ω')}")
-                lines.append(f"Cp = {_fmt_si(comp['Cp'], 'F')}")
-        else:
-            lines.append(
-                "Tipo III: a realização com dois pares RC não é calculada aqui; "
-                "use os zeros e polos da tabela."
-            )
+        parts = _schematic_values(selected.components, values["rin"] * 1000)
+        draw_compensator(self._c_canvas, selected.stages, parts)
         self._c_detail_var.set("\n".join(lines))
         self._c_reason_var.set(loop.reason(plant, fc, selected))
         self._c_warn_var.set(

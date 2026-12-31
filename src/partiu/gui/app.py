@@ -8,31 +8,63 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .. import APP_NAME, __version__
-from ..adapters.persistence import get_database_file
+from ..adapters.persistence import EDITION_PROFESSIONAL, EDITION_STANDARD, get_database_file
+from ..adapters.professional_export import export_workbook
 from .tools import TOOLS
+from .views.cadastros import CadastrosView
 from .views.detail import PartDetailView
+from .views.empresa import EmpresaView
 from .views.locations import LocationsView
+from .views.painel import PainelView
+from .views.orcamentos import OrcamentosView
 from .views.parts import PartsView
+from .views.projetos import ProjetosView
+from .views.reparos import ReparosView
 from .views.stock import StockView
+from .views.workspace import WorkspacePlaceholder
+from .workspaces import WORKSPACES
+
+STANDARD_NAV: list[tuple[str, str]] = [
+    ("parts", "Parts"),
+    ("stock", "Stock Items"),
+    ("locations", "Stock Locations"),
+]
 
 
 class PartiuApp(tk.Tk):
     """The Partiu main window: sidebar navigation + content area."""
 
-    def __init__(self, db, data_dir: Path, settings=None, mouser=None):
+    def __init__(
+        self,
+        db,
+        data_dir: Path,
+        settings=None,
+        mouser=None,
+        edition: str = EDITION_STANDARD,
+        professional=None,
+    ):
         super().__init__()
         self.db = db
         self.data_dir = data_dir
         self.settings = settings
         self.mouser = mouser
+        self.edition = edition
+        self.professional = professional
 
-        self.title(f"{APP_NAME} - Component Tracker")
+        self.title("Partiu - Edição Padrão")
+        if edition == EDITION_PROFESSIONAL:
+            self.title("Partiu - Edição Profissional")
         self.geometry("980x620")
         self.minsize(760, 480)
 
+        if edition == EDITION_PROFESSIONAL:
+            self._nav_items = [(ws.key, ws.label) for ws in WORKSPACES]
+        else:
+            self._nav_items = STANDARD_NAV
+
         self._views: dict[str, ttk.Frame] = {}
         self._build_ui()
-        self.show_view("parts")
+        self.show_view(self._nav_items[0][0])
 
     # ------------------------------------------------------------ UI building
 
@@ -49,16 +81,15 @@ class PartiuApp(tk.Tk):
         ttk.Label(sidebar, text=APP_NAME.title(), font=("", 16, "bold")).pack(
             anchor="w", pady=(0, 8)
         )
-        ttk.Label(sidebar, text=f"v{__version__}", foreground="#777").pack(
+        version_text = f"v{__version__}"
+        if self.edition == EDITION_PROFESSIONAL:
+            version_text += " · Edição Profissional"
+        ttk.Label(sidebar, text=version_text, foreground="#777").pack(
             anchor="w", pady=(0, 12)
         )
 
         self._nav_buttons: dict[str, ttk.Button] = {}
-        for key, label in [
-            ("parts", "Parts"),
-            ("stock", "Stock Items"),
-            ("locations", "Stock Locations"),
-        ]:
+        for key, label in self._nav_items:
             btn = ttk.Button(
                 sidebar, text=label, command=lambda k=key: self.show_view(k)
             )
@@ -66,14 +97,18 @@ class PartiuApp(tk.Tk):
             self._nav_buttons[key] = btn
 
         ttk.Separator(sidebar).pack(fill="x", pady=12)
-        ttk.Button(sidebar, text="Export database…", command=self.export_database).pack(
+        ttk.Button(sidebar, text="Exportar banco de dados...", command=self.export_database).pack(
             fill="x", pady=2
         )
+        if self.professional is not None:
+            ttk.Button(sidebar, text="Exportar planilha...", command=self.export_workbook).pack(
+                fill="x", pady=2
+            )
 
         self.content = ttk.Frame(container)
         self.content.pack(side="left", fill="both", expand=True)
 
-        self.status = ttk.Label(self, text="Ready", anchor="w", relief="sunken")
+        self.status = ttk.Label(self, text="Pronto", anchor="w", relief="sunken")
         self.status.pack(side="bottom", fill="x")
 
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -87,7 +122,7 @@ class PartiuApp(tk.Tk):
             tools_menu.add_command(
                 label=tool.label, command=lambda t=tool: self.open_tool(t.id)
             )
-        menubar.add_cascade(label="Tools", menu=tools_menu)
+        menubar.add_cascade(label="Ferramentas", menu=tools_menu)
         self.config(menu=menubar)
 
     # ---------------------------------------------------------------- views
@@ -99,19 +134,40 @@ class PartiuApp(tk.Tk):
 
         view = self._views.get(key)
         if view is None:
-            if key == "parts":
-                view = PartsView(self.content, self.db, on_status=self._set_status)
-            elif key == "stock":
-                view = StockView(self.content, self.db, on_status=self._set_status)
-            elif key == "locations":
-                view = LocationsView(self.content, self.db, on_status=self._set_status)
-            else:
+            view = self._create_view(key)
+            if view is None:
                 return
             self._views[key] = view
+        elif isinstance(view, PainelView):
+            view.refresh()
 
         for child in self.content.winfo_children():
             child.pack_forget()
         view.pack(fill="both", expand=True)
+
+    def _create_view(self, key: str) -> ttk.Frame | None:
+        if key == "parts":
+            return PartsView(self.content, self.db, on_status=self._set_status)
+        if key == "stock":
+            return StockView(self.content, self.db, on_status=self._set_status)
+        if key == "locations":
+            return LocationsView(self.content, self.db, on_status=self._set_status)
+        if key == "cadastros" and self.professional is not None:
+            return CadastrosView(self.content, self.professional, on_status=self._set_status)
+        if key == "painel" and self.professional is not None:
+            return PainelView(self.content, self.professional)
+        if key == "projetos" and self.professional is not None:
+            return ProjetosView(self.content, self.professional, on_status=self._set_status)
+        if key == "reparos" and self.professional is not None:
+            return ReparosView(self.content, self.professional, on_status=self._set_status)
+        if key == "orcamentos" and self.professional is not None:
+            return OrcamentosView(self.content, self.professional, on_status=self._set_status)
+        if key == "empresa" and self.professional is not None:
+            return EmpresaView(self.content, self.professional)
+        for workspace in WORKSPACES:
+            if workspace.key == key:
+                return WorkspacePlaceholder(self.content, workspace)
+        return None
 
     def _set_status(self, message: str) -> None:
         self.status.configure(text=message)
@@ -137,13 +193,13 @@ class PartiuApp(tk.Tk):
     # -------------------------------------------------------------- actions
 
     def export_database(self) -> None:
-        db_path = get_database_file(self.data_dir)
+        db_path = get_database_file(self.data_dir, self.edition)
         if not db_path.exists():
-            messagebox.showerror("Export", "Database file not found.")
+            messagebox.showerror("Exportação", "Arquivo de banco de dados não foi encontrado.")
             return
 
         destination = filedialog.asksaveasfilename(
-            title="Export database",
+            title="Exportar banco de dados",
             defaultextension=".db",
             initialfile="partiu.db",
             filetypes=[("SQLite database", "*.db *.sqlite3"), ("All files", "*.*")],
@@ -154,10 +210,28 @@ class PartiuApp(tk.Tk):
         try:
             shutil.copy2(db_path, destination)
         except OSError as exc:
-            messagebox.showerror("Export", f"Export failed:\n{exc}")
+            messagebox.showerror("Exportação", f"Exportação falhou:\n{exc}")
             return
 
-        messagebox.showinfo("Export", f"Database exported to:\n{destination}")
+        messagebox.showinfo("Exportação", f"Banco de dados exportado para:\n{destination}")
+
+    def export_workbook(self) -> None:
+        destination = filedialog.asksaveasfilename(
+            title="Exportar planilha",
+            defaultextension=".xlsx",
+            initialfile="partiu-professional.xlsx",
+            filetypes=[("Planilha Excel", "*.xlsx")],
+        )
+        if not destination:
+            return
+
+        try:
+            export_workbook(self.professional, destination)
+        except OSError as exc:
+            messagebox.showerror("Exportar planilha", f"Exportação falhou:\n{exc}")
+            return
+
+        messagebox.showinfo("Exportar planilha", f"Planilha exportada para:\n{destination}")
 
     def on_close(self) -> None:
         self.destroy()
