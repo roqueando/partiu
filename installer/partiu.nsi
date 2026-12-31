@@ -37,7 +37,6 @@ Name "${APP_NAME}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
 RequestExecutionLevel user
-SetShellVarContext current
 BrandingText "${COMPANY}"
 
 VIProductVersion "${VERSION}.0"
