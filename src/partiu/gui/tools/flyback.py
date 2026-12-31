@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable
 
-from ...domain.engineering.flyback import calculate, defaults
+from ...domain.engineering.flyback import calculate, defaults, from_inductors
 from ...domain.engineering import control_loop as loop
 from ...domain.engineering import transformer as transf
 from ...domain.engineering.transformer import design as transf_design
@@ -346,28 +346,64 @@ class FlybackToolDialog(tk.Toplevel):
         inputs.pack(side="left", fill="y", padx=(0, 12))
 
         defaults_ = defaults()
+        self._in_entries: dict[str, ttk.Entry] = {}
         for i, (key, label, unit) in enumerate(_INPUT_FIELDS):
             ttk.Label(inputs, text=label).grid(
                 row=i, column=0, sticky="w", padx=(0, 8), pady=3
             )
             var = tk.StringVar(value=str(defaults_[key]))
-            ttk.Entry(inputs, textvariable=var, width=10).grid(
-                row=i, column=1, sticky="w", pady=3
-            )
+            entry = ttk.Entry(inputs, textvariable=var, width=10)
+            entry.grid(row=i, column=1, sticky="w", pady=3)
+            self._in_entries[key] = entry
             ttk.Label(inputs, text=unit).grid(
                 row=i, column=2, sticky="w", padx=(4, 0), pady=3
             )
             self._in_vars[key] = var
 
+        row = len(_INPUT_FIELDS)
+        self._use_inductors = tk.BooleanVar(master=self, value=False)
+        ttk.Checkbutton(
+            inputs,
+            text="Usar L1/L2 informados",
+            variable=self._use_inductors,
+            command=self._toggle_inductor_mode,
+        ).grid(row=row, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self._l_vars: dict[str, tk.StringVar] = {}
+        self._l_entries: dict[str, ttk.Entry] = {}
+        for offset, (key, label) in enumerate(
+            (("l1", "L1 (primário)"), ("l2", "L2 (secundário)")), start=1
+        ):
+            r = row + offset
+            ttk.Label(inputs, text=label).grid(
+                row=r, column=0, sticky="w", padx=(0, 8), pady=3
+            )
+            var = tk.StringVar()
+            entry = ttk.Entry(inputs, textvariable=var, width=12, state="readonly")
+            entry.grid(row=r, column=1, sticky="w", pady=3)
+            ttk.Label(inputs, text="µH").grid(
+                row=r, column=2, sticky="w", padx=(4, 0), pady=3
+            )
+            self._l_vars[key] = var
+            self._l_entries[key] = entry
+        row += 3
+
         ttk.Button(inputs, text="Calcular", command=self._calculate).grid(
-            row=len(_INPUT_FIELDS), column=0, columnspan=3, sticky="ew", pady=(8, 0)
+            row=row, column=0, columnspan=3, sticky="ew", pady=(8, 0)
         )
         ttk.Label(
             inputs,
-            text="Dica: dimensione a corrente com margem\n(ex.: 25% acima de Iout).",
+            text="Com L1/L2 fixos o duty é recalculado\ncom a energia dos indutores.",
             foreground="#777",
             justify="left",
-        ).grid(row=len(_INPUT_FIELDS) + 1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ).grid(row=row + 1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self._conv_note_var = tk.StringVar(value="")
+        ttk.Label(
+            inputs,
+            textvariable=self._conv_note_var,
+            foreground="#b60",
+            justify="left",
+            wraplength=230,
+        ).grid(row=row + 2, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         # ---- results (right) --
         results = ttk.Frame(tab)
@@ -631,6 +667,15 @@ class FlybackToolDialog(tk.Toplevel):
             float(self._in_vars["freq"].get()) * 1000,
         )
 
+    def _toggle_inductor_mode(self) -> None:
+        """Switch between designing L1/L2 and using the informed inductors."""
+        fixed = self._use_inductors.get()
+        state = "normal" if fixed else "readonly"
+        for entry in self._l_entries.values():
+            entry.configure(state=state)
+        self._in_entries["duty"].configure(state="disabled" if fixed else "normal")
+        self._calculate()
+
     def _calculate_converter(self) -> bool:
         try:
             vin = float(self._in_vars["vin"].get())
@@ -647,20 +692,59 @@ class FlybackToolDialog(tk.Toplevel):
             )
             return False
 
-        try:
-            result = calculate(
-                vin=vin,
-                vin_max=vin_max,
-                vout=vout,
-                iout=iout,
-                ripple=ripple,
-                eta=eta,
-                duty=duty,
-                freq=freq,
+        fixed = self._use_inductors.get()
+        if fixed:
+            try:
+                l1 = float(self._l_vars["l1"].get().replace(",", ".")) * 1e-6
+                l2 = float(self._l_vars["l2"].get().replace(",", ".")) * 1e-6
+            except ValueError:
+                messagebox.showerror(
+                    "Entrada inválida", "L1 e L2 devem ser numéricos (em µH)."
+                )
+                return False
+            try:
+                result = from_inductors(
+                    vin=vin,
+                    vin_max=vin_max,
+                    vout=vout,
+                    iout=iout,
+                    ripple=ripple,
+                    eta=eta,
+                    freq=freq,
+                    l1=l1,
+                    l2=l2,
+                )
+            except ValueError as exc:
+                messagebox.showerror("Indutores L1/L2", str(exc))
+                return False
+        else:
+            try:
+                result = calculate(
+                    vin=vin,
+                    vin_max=vin_max,
+                    vout=vout,
+                    iout=iout,
+                    ripple=ripple,
+                    eta=eta,
+                    duty=duty,
+                    freq=freq,
+                )
+            except ValueError as exc:
+                messagebox.showerror("Invalid input", str(exc))
+                return False
+            self._l_vars["l1"].set(f"{result['L1'] * 1e6:.9g}")
+            self._l_vars["l2"].set(f"{result['L2'] * 1e6:.9g}")
+
+        if fixed:
+            note = (
+                f"Indutores fixos: n = {result['n']:.3f}, D = {result['D'] * 100:.2f} %, "
+                f"D2 = {result['D2'] * 100:.2f} %, D3 = {result['D3'] * 100:.2f} %."
             )
-        except ValueError as exc:
-            messagebox.showerror("Invalid input", str(exc))
-            return False
+            if result["D3"] <= 0.005:
+                note += " D3 muito baixo: no limite DCM/CCM."
+            self._conv_note_var.set(note)
+        else:
+            self._conv_note_var.set("")
 
         self._conv_result = result
         for _sec_title, _btn_label, _search_key, fields in _RESULT_SECTIONS:
